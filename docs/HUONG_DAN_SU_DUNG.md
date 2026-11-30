@@ -1,6 +1,18 @@
 # Hướng dẫn sử dụng LanChat
 
-Trong LanChat, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc tài liệu này khi không có Internet.
+**LanChat 1.2.14** · Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến.
+
+[Thiết lập](#cài-đặt-và-kết-nối-lần-đầu) · [Nhắn tin](#nhắn-tin-riêng-và-theo-nhóm) · [Gửi ảnh và tệp](#gửi-ảnh-tệp-và-thư-mục) · [Cập nhật](#cập-nhật-và-thoát-ứng-dụng)
+
+![Hội thoại LanChat 1.2.14 với giao diện sáng](screenshots/chat.png)
+
+| Màn hình | Mở từ |
+| --- | --- |
+| [Hướng dẫn bắt đầu](screenshots/getting-started.png) | **Hướng dẫn bắt đầu** trên thanh công cụ |
+| [Hội thoại ở giao diện tối](screenshots/chat-dark.png) | **Cài đặt → Chung → Giao diện → Tối** |
+| [Trung tâm tệp](screenshots/transfer-center.png) | **Tệp** trên thanh công cụ |
+| [Xem trước mã QR](screenshots/qr-preview.png) | **Chọn nhiều → Xuất QR** trong hội thoại |
+| [Cài đặt cập nhật](screenshots/update-settings.png) | **Cài đặt → Cập nhật** |
 
 ## Cài đặt và kết nối lần đầu
 
@@ -11,8 +23,6 @@ Trong LanChat, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng
 5. Các máy dùng cùng mã và có đường kết nối đến nhau trong LAN sẽ xuất hiện trong **Danh bạ**. Chọn **Quét tất cả** khi cần tìm lại máy.
 
 Mỗi tab tương ứng với một mạng. Khi gỡ mạng rồi nhập lại đúng mã, LanChat có thể mở lại dữ liệu đã lưu trên máy đó. Bản cài nội bộ có thể được cấp sẵn một mạng mặc định.
-
-![Hướng dẫn thiết lập LanChat lần đầu](verification/uiux/after/getting-started-120.png)
 
 ## Nhắn tin riêng và theo nhóm
 
@@ -52,17 +62,15 @@ Nhấp phải hội thoại để ghim, tắt thông báo hoặc **Xóa hội th
 
 ## Gửi ảnh, tệp và thư mục
 
-- Chọn **Đính kèm → Thêm tệp** hoặc **Thêm thư mục**. Hộp thoại chọn thư mục của Windows cho phép nhập đường dẫn. Bạn cũng có thể kéo ảnh, tệp hoặc thư mục từ Explorer vào ô soạn tin.
+- Bấm **Thêm tệp** hoặc **Thêm thư mục** cạnh ô soạn. Nếu thanh soạn đang thu gọn, mở nút **+** để thấy các công cụ này. Bạn cũng có thể kéo ảnh, tệp hoặc thư mục từ Explorer vào ô soạn tin.
 - Chọn **Dán ảnh** để lấy ảnh trong bảng nhớ tạm. **Ctrl+V** dán ảnh khi bảng nhớ tạm chỉ có ảnh. Khi có cả chữ và ảnh, **Ctrl+V** dán chữ.
-- Chọn **Chụp vùng** để tạm ẩn LanChat. Kéo chuột chọn vùng, rồi nhả chuột để chụp. Nhấn **Esc** để hủy. LanChat hiện lại sau cả hai thao tác.
+- Chọn **Chụp vùng màn hình (ẩn LanChat)** để chụp nội dung phía sau cửa sổ hoặc **Chụp vùng màn hình (có LanChat)** để giữ cửa sổ trong vùng chụp. Kéo chuột để chọn vùng rồi nhả để chụp. Nhấn **Esc** để hủy.
 - Ảnh dán hoặc chụp xuất hiện dưới dạng PNG trong bản nháp. Kiểm tra bản xem trước, gỡ tệp nếu cần, rồi bấm **Gửi**. Mỗi tin có thể đính kèm tối đa 20 mục.
 - Khi gửi hoặc nhận tin, LanChat tự tải ảnh, tệp và toàn bộ nội dung thư mục về nền, kể cả khi bạn đang xem hội thoại khác. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy. Nếu máy giữ tệp đang ngoại tuyến, ứng dụng tự thử lại và tiếp tục kiểm tra tệp còn thiếu khi mở lại LanChat.
 - Khi Mở/Lưu mất thời gian, hộp tiến độ phân biệt chờ tác vụ, chờ máy nguồn, tải, kiểm tra và chuẩn bị. Có thể Hủy; nếu còn người khác chờ, lượt chuẩn bị chung vẫn tiếp tục. Nguồn không trả lời sẽ hết hạn để thử nguồn khác; không thay đổi phần mềm bảo vệ Windows.
 - Bấm ảnh trong tin nhắn để xem lớn. Dùng phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và nhấn **Esc** để đóng.
 
 Khi danh sách nội dung thư mục đã có trên máy và được xác minh, trung tâm truyền hiển thị tổng dung lượng và số tệp. Dấu **—** nghĩa là chưa xác định. Đóng trung tâm truyền vẫn cho phép tải nền tiếp tục.
-
-![Trung tâm truyền tệp](verification/uiux/after/transfer-center.png)
 
 ## Lưu đính kèm và mở lại bản đã sửa
 
@@ -81,8 +89,6 @@ Khi danh sách nội dung thư mục đã có trên máy và được xác minh,
 3. Dòng trạng thái hiển thị số tin và dung lượng UTF-8, tối đa **500 byte**, gồm cả dấu phân cách. Khi vượt giới hạn, **Xuất QR** bị khóa; bỏ chọn bớt tin để tiếp tục. Ứng dụng không tự cắt hoặc thay đổi nội dung.
 4. Bấm **Xuất QR** để xem mã và văn bản sẽ chia sẻ. Văn bản ghép theo thời gian tăng dần bằng hai dấu xuống dòng LF, không thêm metadata. QR dùng Plain Text UTF-8, sửa lỗi M, tối đa Version 18, không có BOM.
 5. Chọn **Xuất PNG…**, nhập nơi lưu và tên tệp. Hộp thoại Windows hỏi trước khi ghi đè. Không tự mở hay gửi ảnh QR ra ngoài. Tạo và xuất QR hoàn toàn trên máy, không dùng dịch vụ bên ngoài.
-
-![Cửa sổ xem trước và lưu mã QR](verification/uiux/after/qr-120.png)
 
 ## Cập nhật và thoát ứng dụng
 
@@ -118,7 +124,7 @@ Bấm **Giới thiệu** hoặc **Hướng dẫn bắt đầu** ngay trên thanh
 
 - Cửa sổ hẹp hiển thị riêng danh sách hoặc nội dung chat. Chọn hội thoại để mở; dùng mũi tên quay lại hoặc **Alt+Trái** để về danh sách. Bản nháp được giữ khi đổi kích thước.
 - Danh sách có **Tất cả / Chưa đọc / @ Tôi / Đã ghim**. Từ khóa tìm tên và bộ lọc được giữ khi dữ liệu cập nhật.
-- Dùng nút **+** cạnh ô nhập để thêm tệp, thư mục, dán ảnh hoặc chụp vùng. **Enter** gửi, **Shift+Enter** xuống dòng, **Ctrl+V** dán, **Esc** hủy trả lời/sửa phù hợp.
+- Khi thanh soạn thu gọn, nút **+** mở các công cụ gửi ảnh và tệp. **Enter** gửi, **Shift+Enter** xuống dòng, **Ctrl+V** dán, **Esc** hủy trả lời hoặc sửa tin.
 - **Tệp** mở trung tâm theo dõi của mạng hiện tại. Trong thông tin hội thoại, chọn một tệp rồi mở **Tùy chọn tệp đính kèm → Xem tiến độ truyền** để đến dòng tương ứng. Trong Trung tâm tệp, chọn **Về tin nhắn gốc** để quay về tin đính kèm. Đóng trung tâm vẫn tiếp tục tải nền.
 - **Ctrl+F** hoặc **Ctrl+K** đưa con trỏ vào ô tìm hội thoại. Trong **Tìm tin**, bấm **Tìm trong toàn bộ lịch sử…** để dùng lại từ khóa trong phạm vi lịch sử được phép truy cập của mạng hiện tại. Chọn một kết quả để đến đúng tin.
 - Mở menu của một tin rồi chọn **Chọn nhiều** để đánh dấu tin đó trước. Dùng thanh chọn để **Chuyển tiếp** hoặc **Xuất QR**.

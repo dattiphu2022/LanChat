@@ -1,24 +1,24 @@
-# LanChat v1.2.14 — Chat nội bộ cho Windows
+# LanChat · Chat nội bộ cho Windows
 
-v1.2.14 gom cập nhật vào **Cài đặt → Cập nhật**, đưa **Giới thiệu** và **Hướng dẫn bắt đầu** lên thanh công cụ, và thêm lối tắt giữa tìm kiếm, tệp đính kèm, tin nhắn và chẩn đoán mạng.
+**Phiên bản 1.2.14** · Windows 10/11 x64 · .NET Framework 4.8
 
-v1.2.13 giảm tải khi quét LAN, đồng bộ và tải tệp nền ở chế độ tiết kiệm tài nguyên, chia lịch sử nhóm thành các lô nhỏ hơn khi đồng bộ lại, cập nhật biểu tượng và GIF gợi ý, đồng thời bổ sung thông báo giấy phép thư viện trong mục **Giới thiệu**.
+Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các máy Windows trên mạng LAN. Tin nhắn và tệp được mã hóa đầu cuối. Dữ liệu được lưu trong SQLite trên từng máy.
 
-v1.2.12 bổ sung emoji màu từ Windows, gợi ý emoji và GIF cho cụm từ tiếng Việt, chế độ tiết kiệm tài nguyên hệ thống và hướng dẫn ngay trong các ô nhập. Nút **Tải và Cài đặt** xuất hiện ở cuối thanh trên cùng khi có bản cập nhật.
+[Tải bộ cài](https://github.com/dattiphu2022/LanChat/releases/latest) · [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md) · [Đóng gói Windows](installer/README.md)
 
-v1.2.10 nâng cấp bố cục cửa sổ rộng/trung bình/hẹp, thêm bộ lọc hội thoại, khung soạn gọn với nút **+**, trung tâm tệp, tìm kiếm rõ phạm vi và tùy chỉnh cỡ chữ/mật độ. **Thêm** chứa Giới thiệu, cập nhật và hướng dẫn; badge phiên bản mới cũng nằm trên nút này. Ứng dụng tiếp tục tải cập nhật nền và chỉ cài khi bạn chọn **Cài đặt ngay**.
+## Giao diện LanChat 1.2.14
 
-Giữ WinForms/.NET Framework 4.8, giao thức và dữ liệu hiện có. [Chi tiết nâng cấp UI/UX và giới hạn kiểm chứng](docs/UI_UX_IMPLEMENTATION.md).
+![Danh sách hội thoại, lịch sử trò chuyện và thanh công cụ soạn tin của LanChat](docs/screenshots/chat.png)
 
-LanChat hỗ trợ chat riêng, chat nhóm và truyền ảnh, tệp, thư mục giữa các máy Windows trên mạng LAN. Mỗi máy lưu dữ liệu trong SQLite. Tin nhắn và tệp được mã hóa đầu cuối. Cập nhật hỗ trợ GitHub, máy cùng mạng chat trong LAN hoặc bộ cài cục bộ; LAN và bộ cài cục bộ hoạt động không cần Internet.
+| Bạn muốn | Thao tác |
+| --- | --- |
+| Tìm một người | Nhấn **Ctrl+F** hoặc **Ctrl+K**, nhập tên rồi nhấn **Enter** để mở kết quả đầu tiên. |
+| Tìm lại một tin | Bấm **Tìm tin** trong hội thoại. Dùng **Tìm trong toàn bộ lịch sử…** để mở rộng phạm vi. |
+| Gửi ảnh chụp màn hình | Mở nút **+** khi thanh soạn đang thu gọn, rồi chọn chụp vùng **ẩn LanChat** hoặc **có LanChat**. |
+| Theo dõi tệp đang truyền | Bấm **Tệp** trên thanh công cụ. Từ Trung tâm tệp có thể quay về đúng tin nhắn gốc. |
+| Kiểm tra bản mới | Mở **Cài đặt → Cập nhật** hoặc bấm **Có bản cập nhật** khi nút xuất hiện. |
 
-## Giao diện LanChat
-
-![Giao diện trò chuyện ở bố cục rộng](docs/verification/uiux/after/chat-1280.png)
-
-![Danh sách hội thoại ở bố cục hẹp](docs/verification/uiux/after/conversation-list.png)
-
-[Xem thêm ảnh trước và sau](docs/UI_UX_IMPLEMENTATION.md#4-ảnh-và-ma-trận-kiểm-tra).
+Ở cửa sổ hẹp, LanChat chuyển giữa danh sách và nội dung chat. **Giới thiệu** và **Hướng dẫn bắt đầu** vẫn có trên thanh công cụ. [Ảnh các màn hình và hướng dẫn thao tác](docs/HUONG_DAN_SU_DUNG.md)
 
 ## Tải và bắt đầu sử dụng
 
@@ -33,9 +33,9 @@ Mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc
 
 - Trong ô soạn, **Enter** gửi tin và **Shift+Enter** xuống dòng. **Ctrl+F** hoặc **Ctrl+K** mở ô tìm tên người trong **Tin nhắn**. Nhấn **Enter** trong ô tìm để mở kết quả đầu tiên. Bấm **Tìm tin** trong hội thoại để tìm theo nội dung. Bấm khung trích dẫn để đến tin gốc, rồi chọn **Quay về tin nhắn mới** để trở lại cuối hội thoại.
 - Ô soạn tự giãn theo các dòng hiển thị, tối đa 8 dòng và khoảng 45% vùng chat; nội dung dài hơn cuộn trong ô nhập. Bản nháp và vị trí đang đọc lịch sử được giữ khi ô soạn đổi chiều cao.
-- Dùng **Dán ảnh**, **Chụp vùng** hoặc kéo tệp vào ô soạn tin. LanChat tạm ẩn khi chụp vùng và hiện lại khi chụp xong hoặc nhấn **Esc**.
+- Dùng **Dán ảnh**, chụp vùng màn hình hoặc kéo tệp vào ô soạn tin. Chọn chế độ chụp **ẩn LanChat** hoặc **có LanChat**, rồi kéo để khoanh vùng. Nhấn **Esc** để hủy.
 - Nội dung nhập cùng ảnh là chú thích chung cho lần gửi. Bấm ảnh để mở khung xem lớn. Dùng **Trước/Sau** hoặc phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và **Esc** để đóng.
-- Dùng **Đính kèm → Thêm thư mục** để chọn thư mục từ Windows. Mỗi thư mục có thể chứa tối đa 10.000 mục và 20 GB dữ liệu. Khi gửi hoặc nhận tin, ảnh, tệp và toàn bộ nội dung thư mục tự tải về nền và được kiểm tra SHA-256. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy.
+- Bấm **Thêm thư mục** cạnh ô soạn để chọn thư mục từ Windows. Mỗi thư mục có thể chứa tối đa 10.000 mục và 20 GB dữ liệu. Khi gửi hoặc nhận tin, ảnh, tệp và toàn bộ nội dung thư mục tự tải về nền và được kiểm tra SHA-256. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy.
 - Bấm **Lưu về máy** cạnh đính kèm để chọn nơi lưu bản đang làm việc, gồm các chỉnh sửa cục bộ. **Mở** dùng đúng vị trí đã lưu, kể cả sau khi khởi động lại. Menu tin nhắn có **Lưu tất cả đính kèm của tin…**; menu khung xem ảnh có **Lưu tất cả ảnh của tin…**.
 
 Tin đã đồng bộ nghĩa là ít nhất một máy khác có bản sao. Trạng thái **Đã nhận** và **Đã đọc** dựa trên xác nhận của người tham gia. Ghim, tắt thông báo và xóa phía tôi áp dụng trên máy này.
@@ -64,7 +64,7 @@ Bấm **Chọn nhiều** trên tiêu đề chat để hiện checkbox. Chọn t�
 
 ## Mã mặc định cho nhiều máy
 
-Bản phát hành nội bộ tự tham gia mạng mặc định được nhúng trong EXE. Khi cài bản có mã mới, LanChat tự chuyển mạng mặc định đang bật và tiếp tục lưu lịch sử theo từng mã. Nếu đã gỡ mạng mặc định, dùng **Khôi phục mạng mặc định** trên thanh công cụ của cửa sổ chính để bật lại. Xem [hướng dẫn bộ cài](installer/README.md) để cấp hoặc đổi mã cho bản build.
+Bản phát hành nội bộ tự tham gia mạng mặc định được nhúng trong EXE. Khi cài bản có mã mới, LanChat tự chuyển mạng mặc định đang bật và tiếp tục lưu lịch sử theo từng mã. Nếu đã gỡ mạng mặc định, mở **Mạng chat → Khôi phục mạng mặc định** để bật lại. Xem [hướng dẫn bộ cài](installer/README.md) để cấp hoặc đổi mã cho bản build.
 
 ## Nâng cấp
 

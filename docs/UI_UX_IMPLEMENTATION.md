@@ -1,5 +1,9 @@
 # LanChat — bàn giao nâng cấp UI/UX (20/11/2026)
 
+**Giao diện 1.2.14** đưa **Giới thiệu** và **Hướng dẫn bắt đầu** lên thanh công cụ, gom thao tác cập nhật vào **Cài đặt → Cập nhật**, và dùng **Ctrl+F / Ctrl+K** để tìm hội thoại. Ô soạn có hai chế độ chụp vùng, cho phép ẩn hoặc giữ cửa sổ LanChat. [Hướng dẫn và ảnh phiên bản 1.2.14](HUONG_DAN_SU_DUNG.md)
+
+Các mục bên dưới ghi lại kết quả và ảnh đối chiếu của đợt nâng cấp ngày 20/11/2026.
+
 Đã triển khai các thay đổi UI của P0–P2 trên WinForms/.NET Framework 4.8. Giữ giao thức, Raft, E2EE, TLS, DPAPI, schema, dữ liệu và pipeline publish/ký/cập nhật. Không thêm thư viện UI hoặc Timer. Chưa tuyên bố nghiệm thu toàn bộ: một kịch bản lịch sử nhóm có sẵn vẫn timeout; một số kiểm tra hệ điều hành thực tế và bộ cài ký số còn cần thực hiện.
 
 ## 1. Build và kiểm thử
