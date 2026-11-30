@@ -170,33 +170,48 @@ public sealed partial class MainForm
 #endif
         using var gallery = new ImageGalleryForm(items, file.Id, _images, Files, _attachmentActions); UiInteraction.ShowDialog(gallery, this);
     }
-    private async Task SearchMessagesAsync()
+    private async Task SearchMessagesAsync(string query = "")
     {
-        using var form = new MessageSearchForm(Distributed, await _store.GetConversationsAsync(ct: _lifetime.Token));
-        if (UiInteraction.ShowDialog(form, this) == DialogResult.OK && form.SelectedConversation is { } id)
-        {
-            var conversations = await _store.GetConversationsAsync(ct: _lifetime.Token); var selected = conversations.FirstOrDefault(x => x.Id == id);
-            if (selected is not null && form.SelectedMessage is Guid message)
-            {
-                await SelectConversationAsync(id);
-                await JumpToMessageAsync(id, message);
-            }
-        }
+        using var form = new MessageSearchForm(Distributed, await _store.GetConversationsAsync(ct: _lifetime.Token), query);
+        if (UiInteraction.ShowDialog(form, this) == DialogResult.OK && form.SelectedConversation is Guid conversation &&
+            form.SelectedMessage is Guid message && !await OpenMessageAsync(conversation, message))
+            UiInteraction.Warn(this, "Tin nhắn không còn trong lịch sử có thể truy cập.");
+    }
+
+    private async Task<bool> OpenMessageAsync(Guid conversation, Guid message, bool activateNetwork = false)
+    {
+        var ct = _lifetime.Token;
+        var conversations = await _store.GetConversationsAsync(ct: ct);
+        if (conversations.All(item => item.Id != conversation)) return false;
+        var details = await Distributed.GetMessageDetailsBatchAsync([message], ct);
+        if (!details.Any(item => item.Message.Id == message && item.Message.ConversationId == conversation &&
+            !item.Message.IsRecalled && !item.Message.IsDeletedLocal)) return false;
+        if (activateNetwork && ActivateNetworkRequested?.Invoke() == false) return false;
+        await SelectConversationAsync(conversation);
+        return await JumpToMessageAsync(conversation, message, useLoadedHistory: true);
     }
     private TransferCenterForm? _transferCenter;
-    private Task OpenFilesAsync()
+    private async Task OpenFilesAsync(Guid? attachment = null)
     {
-        if (_transferCenter is { IsDisposed: false } existing) { existing.Show(); existing.Activate(); return Task.CompletedTask; }
-        _transferCenter = new TransferCenterForm(_attachmentActions, _lifetime.Token, ct => Task.Run(async () =>
+        if (_transferCenter is null || _transferCenter.IsDisposed)
         {
-            var attachments = await Distributed.GetAttachmentsAsync(ct: ct);
-            var details = await Distributed.GetMessageDetailsBatchAsync(attachments.Select(f => f.MessageId).Distinct().ToArray(), ct);
-            var names = (await _store.GetConversationsAsync(ct: ct)).ToDictionary(c => c.Id, c => new PersonName(c.DisplayName, c.Department).ToString());
-            var messages = details.ToDictionary(d => d.Message.Id, d => d.Message.ConversationId);
-            return attachments.Where(f => messages.ContainsKey(f.MessageId)).Select(f =>
-                new TransferEntry(f, names.TryGetValue(messages[f.MessageId], out var name) ? name : "Hội thoại")).ToArray();
-        }, ct), file => RunUiAsync(() => OpenAttachmentAsync(file), userOperation: true));
-        _transferCenter.Show(TopLevelControl as Form ?? this);
-        return Task.CompletedTask;
+            _transferCenter = new TransferCenterForm(_attachmentActions, _lifetime.Token, ct => Task.Run(async () =>
+            {
+                var attachments = await Distributed.GetAttachmentsAsync(ct: ct);
+                var details = await Distributed.GetMessageDetailsBatchAsync(attachments.Select(f => f.MessageId).Distinct().ToArray(), ct);
+                var names = (await _store.GetConversationsAsync(ct: ct)).ToDictionary(c => c.Id, c => new PersonName(c.DisplayName, c.Department).ToString());
+                var messages = details.ToDictionary(d => d.Message.Id, d => d.Message.ConversationId);
+                return attachments.Where(f => messages.ContainsKey(f.MessageId)).Select(f =>
+                {
+                    var id = messages[f.MessageId];
+                    return new TransferEntry(f, names.TryGetValue(id, out var name) ? name : "Hội thoại", id);
+                }).ToArray();
+            }, ct), file => RunUiAsync(() => OpenAttachmentAsync(file), userOperation: true),
+                entry => OpenMessageAsync(entry.ConversationId, entry.File.MessageId, activateNetwork: true));
+            _transferCenter.Show(TopLevelControl as Form ?? this);
+        }
+        else _transferCenter.Show();
+        _transferCenter.Activate();
+        if (attachment is Guid id) await _transferCenter.SelectAttachmentAsync(id);
     }
 }

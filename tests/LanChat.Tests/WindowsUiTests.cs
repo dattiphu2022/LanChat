@@ -22,7 +22,7 @@ public sealed class WindowsUiCollection { }
 public sealed partial class WindowsUiTests
 {
     [Fact]
-    public Task AboutAndBannerShareDownloadAcrossClosingAndReopening() => OnUi(async host =>
+    public Task UpdateSettingsSharesDownloadAcrossClosingAndReopening() => OnUi(async host =>
     {
         var requested = Signal(); var finish = Signal(); var checks = 0; var downloads = 0;
         using var fixture = new Updates(async (request, ct) =>
@@ -31,32 +31,28 @@ public sealed partial class WindowsUiTests
             downloads++; requested.TrySetResult(true); await Wait(finish.Task, ct);
             return Payload();
         });
-        using var banner = new UpdatePanel(fixture.Controller, false); host.Controls.Add(banner);
-        using (var about = new AboutForm(fixture.Controller, () => true))
+        using (var settings = CreateUpdateSettings(fixture.Controller))
         {
-            about.Show(host);
+            settings.Show(host);
             var first = fixture.Controller.CheckAsync(true);
             Assert.Same(first, fixture.Controller.CheckAsync(true));
             await requested.Task;
             Assert.Equal(1, checks);
             Assert.True(fixture.Controller.State.Downloading);
-            Assert.True(Button(about, "Hủy tải").Visible);
-            about.Close();
+            Assert.True(Button(settings, "Hủy tải").Visible);
+            settings.Close();
         }
         Assert.True(fixture.Controller.State.Downloading);
-        using (var reopened = new AboutForm(fixture.Controller, () => true))
+        using (var reopened = CreateUpdateSettings(fixture.Controller))
         {
             reopened.Show(host);
             Assert.True(Button(reopened, "Hủy tải").Visible);
-            Assert.False(Button(reopened, "Kiểm tra cập nhật").Enabled);
+            Assert.False(Button(reopened, "Kiểm tra ngay").Enabled);
             finish.TrySetResult(true);
             await Until(() => fixture.Controller.State.Ready);
             Assert.Equal(1, downloads);
             Assert.True(Button(reopened, "Cài đặt ngay").Enabled);
-            Assert.True(Button(banner, "Cài đặt ngay").Enabled);
-            Assert.False(reopened.InstallRequested);
-            Button(reopened, "Cài đặt ngay").PerformClick();
-            Assert.True(reopened.InstallRequested);
+            Assert.Equal(DialogResult.None, reopened.DialogResult);
         }
         using var installer = await fixture.Controller.PrepareInstallerAsync();
         Assert.NotNull(installer);
@@ -92,31 +88,23 @@ public sealed partial class WindowsUiTests
     });
 
     [Fact]
-    public Task InstallFromAboutWaitsForItsModalAndBusyScopeToClose() => OnUi(async host =>
+    public Task InstallFromSettingsWaitsForItsModalAndBusyScopeToClose() => OnUi(async host =>
     {
         var directory = Temp();
         using var service = new UpdateService(directory, new Handler((request, _) =>
             Task.FromResult(request.RequestUri!.Host == "api.github.com" ? Manifest() : Payload())));
         using var workspace = new NetworkWorkspace(new NetworkCatalog(new NodeOptions { DataDirectory = directory }), new WindowsStartup(directory), service);
         workspace.Show(host);
-        var driver = Signal();
-        host.BeginInvoke((Action)(async () =>
+        await InSettingsAsync(workspace, Button(workspace, "Cài đặt"), async settings =>
         {
-            AboutForm? about = null;
-            try
-            {
-                await Until(() => (about = System.Windows.Forms.Application.OpenForms.OfType<AboutForm>().FirstOrDefault()) is not null);
-                Button(about!, "Kiểm tra cập nhật").PerformClick();
-                await Until(() => Children(about!).OfType<Button>().Any(b => b.Text == "Cài đặt ngay" && b.Enabled));
-                Assert.Null(workspace.PendingInstaller);
-                Button(about!, "Cài đặt ngay").PerformClick();
-                driver.TrySetResult(true);
-            }
-            catch (Exception ex) { driver.TrySetException(ex); about?.Close(); }
-        }));
-        var more = Button(workspace, "Thêm"); more.PerformClick();
-        more.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(item => item.Text.StartsWith("Giới thiệu")).PerformClick();
-        await driver.Task;
+            var tabs = Children(settings).OfType<TabControl>().Single();
+            Assert.Equal("Chung", tabs.SelectedTab!.Text);
+            tabs.SelectedIndex = 1;
+            Button(settings, "Kiểm tra ngay").PerformClick();
+            await Until(() => Children(settings).OfType<Button>().Any(button => button.Text == "Cài đặt ngay" && button.Enabled));
+            Assert.Null(workspace.PendingInstaller);
+            Button(settings, "Cài đặt ngay").PerformClick();
+        });
         await Until(() => workspace.PendingInstaller is not null);
         workspace.PendingInstaller!.Dispose();
     });
@@ -132,31 +120,31 @@ public sealed partial class WindowsUiTests
         using var workspace = new NetworkWorkspace(new NetworkCatalog(new NodeOptions { DataDirectory = directory }, service.Packages), new WindowsStartup(directory), service);
         workspace.Show(host);
         var controller = (UpdateCoordinator)typeof(NetworkWorkspace).GetField("_updates", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(workspace)!;
-        var toolbarUpdate = Button(workspace, "Tải và Cài đặt");
-        var more = (IconButton)Button(workspace, "Thêm");
-        var aboutItem = Assert.Single(more.ContextMenuStrip!.Items.OfType<BadgeMenuItem>());
-        Assert.False(more.ShowBadge);
-        Assert.False(aboutItem.ShowBadge);
+        var toolbarUpdate = Children(workspace).OfType<Button>().Single(button => button.AccessibleName == "Có bản cập nhật");
         Assert.False(toolbarUpdate.Visible);
-        await controller.CheckAsync(true); await controller.DownloadAsync(); Assert.True(controller.State.Ready);
+        await controller.CheckAsync(true);
+        Assert.True(controller.State.Ready);
         Assert.True(toolbarUpdate.Visible);
-        Assert.True(more.ShowBadge);
-        Assert.True(aboutItem.ShowBadge);
-        Assert.StartsWith("Giới thiệu và cập nhật", aboutItem.Text);
-        Assert.Same(Button(workspace, "Thêm").Parent, toolbarUpdate.Parent);
-        Assert.Same(toolbarUpdate, toolbarUpdate.Parent!.Controls.Cast<Control>().Last());
+        Assert.Same(Button(workspace, "Cài đặt").Parent, toolbarUpdate.Parent);
+        Task InstallAsync() => InSettingsAsync(workspace, toolbarUpdate, settings =>
+        {
+            Assert.Equal("Cập nhật", Children(settings).OfType<TabControl>().Single().SelectedTab!.Text);
+            Button(settings, "Cài đặt ngay").PerformClick();
+            return Task.CompletedTask;
+        });
         using (var reader = service.Packages.OpenPackage(network, package.Id))
         {
-            toolbarUpdate.PerformClick(); await Task.Delay(50);
+            await InstallAsync();
             Assert.Null(workspace.PendingInstaller); Assert.Contains("đang cung cấp", controller.State.Message);
         }
         string cache;
         using (var verified = await service.DownloadAsync(controller.State.Release!, new Progress<long>(), default)) cache = verified.Path;
         File.WriteAllText(cache, "bad"); File.WriteAllText(service.Packages.PackagePath(package), "bad");
-        toolbarUpdate.PerformClick(); await Until(() => !controller.State.Busy && !controller.State.Ready);
+        await InstallAsync(); await Until(() => !controller.State.Busy && !controller.State.Ready);
         Assert.Null(workspace.PendingInstaller); Assert.Equal(package, service.Packages.GetPackage(network));
         File.WriteAllText(service.Packages.PackagePath(package), "fixture");
-        toolbarUpdate.PerformClick(); await Until(() => workspace.PendingInstaller is not null);
+        await controller.CheckAsync(true);
+        await InstallAsync(); await Until(() => workspace.PendingInstaller is not null);
         Assert.Null(service.Packages.GetPackage(network)); workspace.PendingInstaller!.Dispose();
     });
 
@@ -166,20 +154,16 @@ public sealed partial class WindowsUiTests
     [InlineData(192)]
     public Task AboutActionsStayVisibleAtSmallSizesAndHighDpi(int dpi) => OnUi(async host =>
     {
-        using var fixture = new Updates((_, _) => Task.FromResult(Manifest()));
-        await fixture.Controller.CheckAsync(true);
-        fixture.Controller.Notify("Đã có phiên bản mới. Đóng Giới thiệu vẫn tiếp tục tải nền; bạn có thể cài sau khi hoàn tất công việc.");
-        using var about = new AboutForm(fixture.Controller, () => true, () => { });
+        using var about = new AboutForm();
         about.Show(host);
         using var fonts = SimulateDpi(about, dpi);
         about.MinimumSize = new System.Drawing.Size(500 * dpi / 96, 450 * dpi / 96);
         about.Size = about.MinimumSize;
         await Task.Delay(50);
-        var check = Button(about, "Kiểm tra cập nhật"); var apply = Button(about, "Tải bản cập nhật");
-        var donation = Button(about, "Ủng hộ phát triển"); var close = Button(about, "Đóng");
-        Assert.Equal(check.PointToScreen(System.Drawing.Point.Empty).X, donation.PointToScreen(System.Drawing.Point.Empty).X);
-        Assert.Equal(apply.PointToScreen(System.Drawing.Point.Empty).X, close.PointToScreen(System.Drawing.Point.Empty).X);
-        Assert.All(new[] { apply, donation, close }, button => Assert.Equal(check.Size, button.Size));
+        Assert.True(Button(about, "Ủng hộ phát triển").Visible);
+        Assert.True(Button(about, "Đóng").Visible);
+        Assert.DoesNotContain(Children(about).OfType<Button>(), button => button.Text.Contains("cập nhật"));
+        Assert.DoesNotContain(Children(about).OfType<LinkLabel>(), link => link.Text == "Hướng dẫn sử dụng");
         Assert.Contains(Children(about).OfType<LinkLabel>(), link => link.Text == "Giấy phép thư viện");
         var captures = Environment.GetEnvironmentVariable("LANCHAT_UI_CAPTURE_DIR");
         if (!string.IsNullOrWhiteSpace(captures))
@@ -197,6 +181,31 @@ public sealed partial class WindowsUiTests
             Assert.True(visible == original, $"Button is clipped at {dpi} DPI: {button.Text} ({original}, {visible})");
         }
     });
+
+    private static SettingsForm CreateUpdateSettings(UpdateCoordinator controller, params UpdateNetworkChoice[] networks)
+    {
+        var settings = new SettingsForm("Người thử nghiệm", "", false, (_, _, _) => Task.CompletedTask);
+        settings.AddUpdates(controller, networks, null, openUpdates: true);
+        return settings;
+    }
+
+    private static async Task InSettingsAsync(NetworkWorkspace workspace, Button entry, Func<SettingsForm, Task> action)
+    {
+        var driver = Signal();
+        workspace.BeginInvoke((Action)(async () =>
+        {
+            SettingsForm? settings = null;
+            try
+            {
+                await Until(() => (settings = System.Windows.Forms.Application.OpenForms.OfType<SettingsForm>().FirstOrDefault()) is not null);
+                await action(settings!);
+                driver.TrySetResult(true);
+            }
+            catch (Exception ex) { driver.TrySetException(ex); settings?.Close(); }
+        }));
+        entry.PerformClick();
+        await driver.Task;
+    }
 
     [Fact]
     public Task SettingsKeepInputAfterFailureAndPreventClosingDuringSave() => OnUi(async host =>
@@ -909,16 +918,17 @@ public sealed partial class WindowsUiTests
 
     [Theory]
     [InlineData(96)]
+    [InlineData(120)]
     [InlineData(144)]
     [InlineData(192)]
     public Task UpdateSettingsLayoutKeepsFooterAccessibleAtHighDpi(int dpi) => OnUi(async host =>
     {
         using var fixture = new Updates((_, _) => Task.FromResult(Manifest()));
-        using var settings = new UpdateSettingsForm(fixture.Controller, [], null); settings.Show(host);
+        using var settings = CreateUpdateSettings(fixture.Controller); settings.Show(host);
         Children(settings).OfType<ComboBox>().Single(c => c.AccessibleName == "Nguồn cập nhật").SelectedIndex = 2;
         using var fonts = SimulateDpi(settings, dpi); settings.Size = new System.Drawing.Size(520 * dpi / 96, 450 * dpi / 96);
         await Task.Delay(60);
-        foreach (var button in Children(settings).OfType<Button>().Where(b => b.Text is "Lưu" or "Hủy"))
+        foreach (var button in Children(settings).OfType<Button>().Where(b => b.Visible && b.Text is ("Lưu cấu hình" or "Đóng")))
         {
             var bounds = button.RectangleToScreen(button.ClientRectangle); var visible = bounds;
             for (var parent = button.Parent; parent is not null; parent = parent.Parent) visible = System.Drawing.Rectangle.Intersect(visible, parent.RectangleToScreen(parent.ClientRectangle));
@@ -933,7 +943,7 @@ public sealed partial class WindowsUiTests
         await Task.Delay(50);
         if (!string.IsNullOrWhiteSpace(captures))
         { using var image = new System.Drawing.Bitmap(settings.Width, settings.Height); settings.DrawToBitmap(image, new System.Drawing.Rectangle(System.Drawing.Point.Empty, settings.Size)); image.Save(Path.Combine(captures, $"update-settings-lan-{dpi}.png")); }
-        Assert.True(Button(settings, "Lưu").Visible); Assert.True(Button(settings, "Hủy").Visible);
+        Assert.True(Button(settings, "Lưu cấu hình").Visible); Assert.True(Button(settings, "Đóng").Visible);
         // Restore selection before disposal; no unsaved-changes confirmation is needed in this layout check.
     });
 
@@ -941,14 +951,43 @@ public sealed partial class WindowsUiTests
     public Task UpdateSettingsSaveFailureKeepsSourceAndEnteredAddress() => OnUi(async host =>
     {
         using var fixture = new Updates((_, _) => Task.FromResult(Manifest()));
-        using var settings = new UpdateSettingsForm(fixture.Controller, [new(Guid.NewGuid(), "Mạng offline", null, 54546)], null); settings.Show(host);
+        using var settings = CreateUpdateSettings(fixture.Controller, new UpdateNetworkChoice(Guid.NewGuid(), "Mạng offline", null, 54546)); settings.Show(host);
         Children(settings).OfType<ComboBox>().Single(c => c.AccessibleName == "Nguồn cập nhật").SelectedIndex = 1;
         Children(settings).OfType<CheckBox>().Single(c => c.Text.Contains("nâng cao")).Checked = true;
         var address = Children(settings).OfType<TextBox>().Single(c => c.AccessibleName == "IP máy nguồn"); address.Text = "192.168.1.20";
-        Button(settings, "Lưu").PerformClick(); await Task.Delay(100);
-        Assert.False(settings.IsDisposed); Assert.Equal("192.168.1.20", address.Text); Assert.True(Button(settings, "Lưu").Enabled);
+        var tabs = Children(settings).OfType<TabControl>().Single();
+        tabs.SelectedIndex = 0;
+        tabs.SelectedIndex = 1;
+        Assert.Equal("192.168.1.20", address.Text);
+        Button(settings, "Lưu cấu hình").PerformClick(); await Task.Delay(100);
+        Assert.False(settings.IsDisposed); Assert.Equal("192.168.1.20", address.Text); Assert.True(Button(settings, "Lưu cấu hình").Enabled);
         Assert.Equal(UpdateSourceKind.GitHub, fixture.Controller.Service.Settings.Kind);
         Assert.Contains(Children(settings).OfType<Label>(), label => label.Text.Contains("đang kết nối"));
+    });
+
+    [Fact]
+    public Task SavingUpdateSettingsLeavesTheTabOpenWhileDownloadContinues() => OnUi(async host =>
+    {
+        var started = Signal(); var finish = Signal();
+        using var fixture = new Updates(async (request, ct) =>
+        {
+            if (request.RequestUri!.Host == "api.github.com") return Manifest();
+            started.TrySetResult(true);
+            await Wait(finish.Task, ct);
+            return Payload();
+        });
+        using var settings = CreateUpdateSettings(fixture.Controller);
+        settings.Show(host);
+        Button(settings, "Lưu cấu hình").PerformClick();
+        await started.Task;
+        Assert.True(settings.Visible);
+        Assert.Equal("Cập nhật", Children(settings).OfType<TabControl>().Single().SelectedTab!.Text);
+        Assert.Equal(UpdateSourceKind.GitHub, fixture.Controller.Service.Settings.Kind);
+        settings.Close();
+        Assert.True(settings.IsDisposed);
+        Assert.True(fixture.Controller.State.Downloading);
+        finish.TrySetResult(true);
+        await Until(() => fixture.Controller.State.Ready);
     });
 
     [Fact]

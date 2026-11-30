@@ -4,7 +4,7 @@ using LanChat.WinForms.Controls;
 
 namespace LanChat.WinForms.Forms;
 
-internal sealed record TransferEntry(AttachmentDto File, string Conversation);
+internal sealed record TransferEntry(AttachmentDto File, string Conversation, Guid ConversationId);
 
 // This view observes the shared preparation coordinator. Closing it never cancels a transfer.
 internal sealed class TransferCenterForm : DpiForm
@@ -14,6 +14,7 @@ internal sealed class TransferCenterForm : DpiForm
     private readonly CancellationTokenSource _viewLifetime = new();
     private readonly Func<CancellationToken, Task<TransferEntry[]>> _load;
     private readonly Func<AttachmentDto, Task>? _openAttachment;
+    private readonly Func<TransferEntry, Task<bool>>? _openMessage;
     private readonly DataGridView _grid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
         AllowUserToDeleteRows = false, RowHeadersVisible = false, MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
@@ -24,6 +25,7 @@ internal sealed class TransferCenterForm : DpiForm
     private readonly Button _open = Theme.Secondary("Mở", UiIcon.Open);
     private readonly Button _save = Theme.Secondary("Lưu về máy", UiIcon.Save);
     private readonly Button _retry = Theme.Button("Chuẩn bị / Thử lại", UiIcon.Refresh);
+    private readonly Button _source = Theme.Secondary("Về tin nhắn gốc", UiIcon.Chat);
     private readonly Dictionary<Guid, DataGridViewRow> _rows = [];
     private readonly Dictionary<Guid, long> _requests = [];
     private readonly HashSet<Guid> _watched = [];
@@ -36,12 +38,14 @@ internal sealed class TransferCenterForm : DpiForm
             if (_rows.TryGetValue(id, out var row)) _ = UpdateFolderSizeAsync(row);
     }
     private bool _readingFolder;
-    private bool _loading, _stopped;
+    private bool _loading, _stopped, _openingMessage;
+    private Guid? _requestedAttachment;
     private TransferEntry? Selected => _grid.CurrentRow?.Tag as TransferEntry;
 
-    internal TransferCenterForm(AttachmentActions actions, CancellationToken networkLifetime, Func<CancellationToken, Task<TransferEntry[]>> load, Func<AttachmentDto, Task>? openAttachment = null)
+    internal TransferCenterForm(AttachmentActions actions, CancellationToken networkLifetime, Func<CancellationToken, Task<TransferEntry[]>> load,
+        Func<AttachmentDto, Task>? openAttachment = null, Func<TransferEntry, Task<bool>>? openMessage = null)
     {
-        _actions = actions; _networkLifetime = networkLifetime; _load = load; _openAttachment = openAttachment;
+        _actions = actions; _networkLifetime = networkLifetime; _load = load; _openAttachment = openAttachment; _openMessage = openMessage;
         Text = "Tệp · Trung tâm truyền"; Icon = AppIcon.Value; ClientSize = new Size(900, 570);
         MinimumSize = new Size(540, 360); StartPosition = FormStartPosition.CenterParent;
         var root = Theme.Stack(4); root.Padding = new Padding(12);
@@ -53,15 +57,17 @@ internal sealed class TransferCenterForm : DpiForm
         _grid.DefaultCellStyle.SelectionBackColor = Theme.Selection; _grid.DefaultCellStyle.SelectionForeColor = Theme.Ink;
         _grid.RowTemplate.Height = 32; _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
         _grid.CellToolTipTextNeeded += (_,e) => { if (e.RowIndex>=0) e.ToolTipText = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex<0?0:e.ColumnIndex].Value?.ToString(); };
-        _grid.SelectionChanged += (_,_) => UpdateActions(); _grid.Scroll += (_,_) => WatchVisible();
+        _grid.CurrentCellChanged += (_,_) => UpdateActions(); _grid.Scroll += (_,_) => WatchVisible();
         _grid.SizeChanged += (_,_) => WatchVisible(); _grid.CellDoubleClick += async (_,e) => { if(e.RowIndex>=0) await OpenAsync(); };
         _search.TextChanged += (_,_) => Filter();
         _open.Click += async (_,_) => await OpenAsync();
+        _source.Visible = openMessage is not null;
+        _source.Click += async (_, _) => await OpenSourceAsync();
         _save.Click += async (_,_) => { if (Selected is { } entry) await _actions.SaveAsync(Owner ?? this, entry.File, _networkLifetime); };
         _retry.Click += async (_,_) => { if (Selected is { } entry) await _actions.PrepareAsync(entry.File, _networkLifetime); };
         var refresh = Theme.Secondary("Làm mới",UiIcon.Refresh); refresh.Click += async (_,_) => await RefreshMetadataAsync();
         var close = UiInteraction.CloseButton(this); close.Click += (_,_) => Close();
-        var buttons = Theme.Toolbar(); buttons.Controls.AddRange([_open,_save,_retry,refresh,close]);
+        var buttons = Theme.Toolbar(); buttons.Controls.AddRange([_open,_save,_retry,_source,refresh,close]);
         UiInteraction.Wrap(_status,root); _status.AccessibleRole = AccessibleRole.StatusBar;
         root.Controls.Add(_search,0,0); root.Controls.Add(_grid,0,1); root.Controls.Add(_status,0,2); root.Controls.Add(buttons,0,3); Controls.Add(root);
         _actions.Changed += Changed; _actions.PollIdle += PollPending;
@@ -87,6 +93,45 @@ internal sealed class TransferCenterForm : DpiForm
         if (Selected is not { } entry) return;
         if (_openAttachment is not null) await _openAttachment(entry.File);
         else await _actions.OpenAsync(Owner ?? this,entry.File,_networkLifetime);
+    }
+    private async Task OpenSourceAsync()
+    {
+        if (_openingMessage || Selected is not { } entry || _openMessage is null) return;
+        _openingMessage = true;
+        UpdateActions();
+        try
+        {
+            var opened = await _openMessage(entry);
+            if (_stopped) return;
+            if (opened) { Hide(); Owner?.Activate(); }
+            else _status.Text = "Chưa mở được tin nhắn gốc. Tin có thể đã bị thu hồi hoặc bạn không còn quyền truy cập.";
+        }
+        catch (OperationCanceledException) when (_stopped || _networkLifetime.IsCancellationRequested) { }
+        catch (Exception ex) { if (!_stopped) _status.Text = UiText.HideIpAddresses(ex.Message); }
+        finally { _openingMessage = false; if (!_stopped) UpdateActions(); }
+    }
+
+    internal async Task SelectAttachmentAsync(Guid id)
+    {
+        if (_stopped) return;
+        _requestedAttachment = id;
+        if (_loading) return;
+        if (_rows.ContainsKey(id)) SelectRequestedAttachment();
+        else await RefreshMetadataAsync();
+    }
+
+    private void SelectRequestedAttachment()
+    {
+        if (_stopped || _requestedAttachment is not Guid id) return;
+        _requestedAttachment = null;
+        if (!_rows.TryGetValue(id, out var row))
+        {
+            _status.Text = "Tệp không còn trong danh sách truyền của mạng này.";
+            return;
+        }
+        if (!row.Visible) _search.Clear();
+        _grid.CurrentCell = row.Cells[0];
+        _grid.Focus();
     }
     internal async Task RefreshMetadataAsync()
     {
@@ -116,7 +161,7 @@ internal sealed class TransferCenterForm : DpiForm
         }
         catch(OperationCanceledException) { }
         catch(Exception) { if(!_stopped) _status.Text="Chưa tải được danh sách."; }
-        finally { _loading=false; }
+        finally { _loading=false; SelectRequestedAttachment(); }
     }
     private void Filter()
     {
@@ -183,6 +228,7 @@ internal sealed class TransferCenterForm : DpiForm
     private void UpdateActions()
     {
         var selected=Selected; _open.Enabled=_save.Enabled=_retry.Enabled=selected is not null && !_actions.IsBusy(selected.File.Id);
+        _source.Enabled = selected is not null && _openMessage is not null && !_openingMessage;
     }
     private static void Set(DataGridViewRow row,int column,string value) { if(!Equals(row.Cells[column].Value,value)) row.Cells[column].Value=value; }
 }

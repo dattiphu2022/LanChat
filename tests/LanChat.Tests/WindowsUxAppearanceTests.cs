@@ -244,6 +244,37 @@ public sealed partial class WindowsUiTests
         using var guide=new GettingStartedForm(()=>"Người thử nghiệm",()=>false,()=>Task.CompletedTask,()=>Task.CompletedTask,()=>Task.CompletedTask);
         guide.Show(host); using var guideFonts=SimulateDpi(guide,dpi); await Task.Delay(30);
         Assert.False(Button(guide,"3. Kiểm tra kết nối").Enabled); Assert.True(Button(guide,"Để sau").CanSelect);
+        var userGuideLink = Children(guide).OfType<LinkLabel>().Single(link => link.Text == "Hướng dẫn sử dụng");
+        Assert.True(userGuideLink.CanSelect && userGuideLink.TabStop);
+        Assert.True(guide.RectangleToScreen(guide.ClientRectangle).Contains(userGuideLink.RectangleToScreen(userGuideLink.ClientRectangle)));
         if(!string.IsNullOrEmpty(output)) { using var bitmap=new Bitmap(guide.Width,guide.Height); guide.DrawToBitmap(bitmap,new Rectangle(Point.Empty,guide.Size)); bitmap.Save(Path.Combine(output,$"getting-started-{dpi}.png")); }
+    });
+
+    [Fact]
+    public Task GettingStartedOpensTheBundledUserGuideAndStaysOpen() => OnUi(async host =>
+    {
+        using var onboarding = new GettingStartedForm(() => "Người thử nghiệm", () => false,
+            () => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask);
+        onboarding.Show(host);
+        var link = Children(onboarding).OfType<LinkLabel>().Single(item => item.Text == "Hướng dẫn sử dụng");
+        var opened = Signal();
+        host.BeginInvoke((Action)(async () =>
+        {
+            UserGuideForm? manual = null;
+            try
+            {
+                await Until(() => (manual = System.Windows.Forms.Application.OpenForms.OfType<UserGuideForm>().FirstOrDefault()) is not null);
+                Assert.Same(onboarding, manual!.Owner);
+                var topics = Children(manual).OfType<ComboBox>().Single();
+                Assert.Equal("Cài đặt và kết nối lần đầu", topics.SelectedItem);
+                Assert.Contains("Mạng chat", Children(manual).OfType<RichTextBox>().Single().Text);
+                opened.TrySetResult(true);
+            }
+            catch (Exception ex) { opened.TrySetException(ex); }
+            finally { manual?.Close(); }
+        }));
+        ((IButtonControl)link).PerformClick();
+        await opened.Task;
+        Assert.True(onboarding.Visible && onboarding.Enabled);
     });
 }

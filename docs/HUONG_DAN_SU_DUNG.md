@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng LanChat
 
-Trong LanChat, mở **Giới thiệu → Hướng dẫn sử dụng** để đọc tài liệu này khi không có Internet.
+Trong LanChat, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc tài liệu này khi không có Internet.
 
 ## Cài đặt và kết nối lần đầu
 
@@ -86,20 +86,20 @@ Khi danh sách nội dung thư mục đã có trên máy và được xác minh,
 
 ## Cập nhật và thoát ứng dụng
 
-Mở **Cài đặt → Cài đặt cập nhật**, hoặc nút cùng tên trong **Giới thiệu**. Cấu hình áp dụng cho toàn ứng dụng và được giữ khi mở lại:
+Mở **Cài đặt → Cập nhật**. Chọn nguồn rồi bấm **Lưu cấu hình** để áp dụng cho toàn ứng dụng.
 
 - **Online — GitHub** cần Internet. Tự kiểm tra tối đa một lần trong 24 giờ; có thể bấm kiểm tra thủ công.
-- **Máy trong LAN** hoạt động offline. Chọn mạng chat đang kết nối, rồi chọn **Tên · Đơn vị · Tên máy**. Nếu chưa thấy máy, quét mạng hoặc bật **Nhập IP và cổng (nâng cao)**, nhập IPv4 và cổng TCP của máy nguồn. Bấm **Kiểm tra kết nối** trước khi lưu. LanChat ghi nhớ định danh máy và khóa đã ghim, nên trùng tên không làm chọn nhầm máy. Nếu IP đổi, ứng dụng ưu tiên địa chỉ mới đã tìm thấy của cùng máy. Nếu nguồn chưa bật chia sẻ, chưa hỗ trợ tính năng hoặc không kết nối được, giữ cấu hình và thử lại sau; không tự chuyển nguồn.
+- **Máy trong LAN** hoạt động offline. Chọn mạng chat đang kết nối, rồi chọn **Tên · Đơn vị · Tên máy**. Nếu chưa thấy máy, quét mạng hoặc bật **Nhập IP và cổng (nâng cao)**, nhập IPv4 và cổng TCP của máy nguồn. Bấm **Kiểm tra kết nối máy nguồn** trước khi lưu. LanChat ghi nhớ định danh máy và khóa đã ghim, nên trùng tên không làm chọn nhầm máy. Nếu IP đổi, ứng dụng ưu tiên địa chỉ mới đã tìm thấy của cùng máy. Nếu nguồn chưa bật chia sẻ, chưa hỗ trợ tính năng hoặc không kết nối được, giữ cấu hình và thử lại sau.
 - **Bộ cài trên máy này** dùng EXE bộ cài LanChat đã có. Chọn tệp để kiểm tra thông tin sản phẩm, phiên bản và dung lượng. LanChat tạo bản riêng, giữ nguyên tệp bạn chọn; chỉ cho cài phiên bản mới hơn máy đang dùng.
 
 Muốn một máy cung cấp cập nhật cho các máy khác, bật **Máy này cung cấp cập nhật qua LAN**, chọn bộ cài và tích các mạng được phép nhận. Khi bật, mạng đang sử dụng được chọn sẵn để bạn xác nhận. Chia sẻ mặc định tắt và độc lập với nguồn cập nhật: máy nguồn có thể kiểm tra GitHub hoặc tự cài gói trên máy này. Gói bằng phiên bản máy nguồn vẫn chia sẻ được cho máy cũ hơn. Giữ LanChat và mạng được chọn đang chạy; chỉ các máy cùng mạng chat mới nhận được bộ cài. Cả hai máy cần phiên bản hỗ trợ cập nhật LAN; máy v1.2.6 trở về trước cần cài bản mới bằng EXE hoặc GitHub trước.
 
 Máy nhận tin cậy bộ cài do máy nguồn đã chọn cung cấp. Chữ ký thiết bị xác minh đúng máy nguồn, còn SHA-256 kiểm tra tệp truyền nguyên vẹn; chúng không xác nhận bộ cài có nguồn gốc GitHub. Tối đa bốn máy tải cùng lúc. Khi thay bộ cài, lượt tải đang chạy tiếp tục dùng bản cũ; lượt chưa bắt đầu cần kiểm tra lại. Máy nguồn phải chờ tải xong trước khi tự cài hoặc thoát. Khi đang kiểm tra, tải hoặc xác minh, hoàn tất/hủy tác vụ trước khi lưu thay đổi nguồn.
 
-1. LanChat tự kiểm tra cập nhật khi khởi động và tiếp tục kiểm tra trong lúc chạy. Khi có bản mới hơn, ứng dụng tự tải nền và hiện chấm badge trên nút **Giới thiệu**. Bạn vẫn có thể mở **Giới thiệu → Kiểm tra cập nhật** để kiểm tra ngay. Kết quả, tiến độ và các nút cập nhật luôn đồng bộ với cửa sổ chính.
-2. Bạn có thể đóng Giới thiệu để tiếp tục chat trong lúc tải nền, hoặc chọn **Hủy tải**. Mở lại Giới thiệu sẽ thấy tiến độ hiện tại. Nếu tải lỗi hoặc đã hủy, có thể tải lại.
+1. LanChat tự kiểm tra cập nhật khi khởi động và tiếp tục kiểm tra trong lúc chạy. Khi có bản mới hơn, ứng dụng tự tải nền. Nút **Có bản cập nhật** trên thanh công cụ mở thẳng tab **Cập nhật** và thu gọn thành biểu tượng tải xuống ở cửa sổ hẹp. Chọn **Kiểm tra ngay** trong tab để kiểm tra thủ công.
+2. Bạn có thể đóng Cài đặt để tiếp tục chat trong lúc tải nền, hoặc chọn **Hủy tải**. Mở lại tab **Cập nhật** để xem tiến độ hiện tại. Nếu tải lỗi hoặc đã hủy, chọn **Tải lại**.
 3. Tải xong, LanChat kiểm tra kích thước và SHA-256 rồi chờ bạn chọn **Cài đặt ngay**. Hoàn tất hoặc hủy tác vụ đang chạy, xử lý bản nháp theo lời nhắc để tiếp tục. Ứng dụng xác minh lại bộ cài trước khi thoát để cài đặt.
-4. Mở lại **Giới thiệu** sau khi cài để đối chiếu phiên bản. Có thể cài thủ công EXE từ GitHub Releases bằng cùng tài khoản Windows đang dùng LanChat.
+4. Mở lại tab **Cập nhật** sau khi cài để đối chiếu phiên bản. Có thể cài thủ công EXE từ GitHub Releases bằng cùng tài khoản Windows đang dùng LanChat.
 
 LAN và bộ cài cục bộ được kiểm tra mỗi phút, khi khởi động, sau khi áp dụng cấu hình hoặc khi bấm kiểm tra. GitHub được kiểm tra tự động tối đa một lần trong 24 giờ. Bộ cài đã tải và xác minh vẫn có thể cài khi nguồn ngoại tuyến. Ứng dụng chỉ cài khi bạn nhấn **Cài đặt ngay** và giữ nguyên nguồn cập nhật đã chọn. Nhắn tin và truyền tệp giữa những máy đã kết nối sử dụng mạng nội bộ. Nút **X** hoặc **Thu nhỏ** đưa ứng dụng xuống khay hệ thống. Nhấp đúp biểu tượng để mở lại hoặc nhấp phải rồi chọn **Thoát LanChat**.
 
@@ -114,15 +114,16 @@ Các hộp thoại có nút **Hủy/Đóng** và hỗ trợ **Esc**. Khi có tá
 
 ## Bố cục thích ứng và tùy chỉnh hiển thị
 
-Các mục Giới thiệu, cập nhật và hướng dẫn bắt đầu nằm trong menu **Thêm** trên thanh công cụ. Dấu báo phiên bản mới cũng hiển thị trên nút này.
+Bấm **Giới thiệu** hoặc **Hướng dẫn bắt đầu** ngay trên thanh công cụ.
 
 - Cửa sổ hẹp hiển thị riêng danh sách hoặc nội dung chat. Chọn hội thoại để mở; dùng mũi tên quay lại hoặc **Alt+Trái** để về danh sách. Bản nháp được giữ khi đổi kích thước.
 - Danh sách có **Tất cả / Chưa đọc / @ Tôi / Đã ghim**. Từ khóa tìm tên và bộ lọc được giữ khi dữ liệu cập nhật.
 - Dùng nút **+** cạnh ô nhập để thêm tệp, thư mục, dán ảnh hoặc chụp vùng. **Enter** gửi, **Shift+Enter** xuống dòng, **Ctrl+V** dán, **Esc** hủy trả lời/sửa phù hợp.
-- **Tệp** mở trung tâm theo dõi của mạng hiện tại: hội thoại, kích thước, trạng thái và tiến độ có dữ liệu. Chọn tệp rồi **Mở**, **Lưu về máy** hoặc **Chuẩn bị / Thử lại**. Đóng cửa sổ này vẫn tiếp tục tải nền; không có nút hủy truyền.
-- **Ctrl+F** hoặc **Ctrl+K** đưa con trỏ vào ô tìm tên người. Nhấn **Enter** để mở kết quả đầu tiên hoặc bấm **×** để xóa từ khóa. Khi tìm theo nội dung tin nhắn, chọn kết quả để đến đúng tin hoặc bấm **Dừng** để dừng tìm kiếm.
-- Menu **Kết nối** ở cuối cửa sổ cho phép quét **mạng hiện tại**, kiểm tra mạng và xem chẩn đoán. **Quét tất cả** trên thanh công cụ áp dụng cho mọi mạng đang mở. Thiếu máy điều phối không đồng nghĩa mất khả năng nhắn tin.
+- **Tệp** mở trung tâm theo dõi của mạng hiện tại. Trong thông tin hội thoại, chọn một tệp rồi mở **Tùy chọn tệp đính kèm → Xem tiến độ truyền** để đến dòng tương ứng. Trong Trung tâm tệp, chọn **Về tin nhắn gốc** để quay về tin đính kèm. Đóng trung tâm vẫn tiếp tục tải nền.
+- **Ctrl+F** hoặc **Ctrl+K** đưa con trỏ vào ô tìm hội thoại. Trong **Tìm tin**, bấm **Tìm trong toàn bộ lịch sử…** để dùng lại từ khóa trong phạm vi lịch sử được phép truy cập của mạng hiện tại. Chọn một kết quả để đến đúng tin.
+- Mở menu của một tin rồi chọn **Chọn nhiều** để đánh dấu tin đó trước. Dùng thanh chọn để **Chuyển tiếp** hoặc **Xuất QR**.
+- Menu **Kết nối** ở cuối cửa sổ cho phép quét mạng hiện tại. Nếu quét lỗi hoặc chưa thấy máy, chọn **Xem chẩn đoán** ngay tại thanh trạng thái. **Quét tất cả** trên thanh công cụ áp dụng cho mọi mạng đang mở. Khi cần khôi phục mạng mặc định, mở **Mạng chat → Khôi phục mạng mặc định**.
 - **Cài đặt** cho đổi cỡ chữ tin nhắn (10/11/12/14 pt), mật độ (Gọn/Tiêu chuẩn/Thoải mái), giao diện (Sáng/Tối/Theo Windows) và ẩn nội dung trên thông báo. Các thay đổi áp dụng khi lưu và chỉ lưu trên máy này. Một số thành phần do Windows vẽ, như thanh tiêu đề, thanh cuộn và hộp thoại hệ thống, có thể giữ màu hệ thống.
 - Bật **Tiết kiệm tài nguyên hệ thống** để LanChat dùng một bộ xử lý logic khi Windows cho phép. Ứng dụng làm mới ít thường xuyên hơn, dùng ảnh tĩnh cho gợi ý GIF và chỉ tải ảnh trong lịch sử khi bạn mở. Trong từng mạng, quét mạng, đồng bộ và tải tệp tự động giảm số tác vụ chạy song song nên có thể mất nhiều thời gian hơn. Thay đổi có hiệu lực khi bấm **Lưu**. Tắt tùy chọn để khôi phục giới hạn CPU ban đầu.
 - Cửa sổ QR có **Sao chép văn bản**, giữ nguyên cả xuống dòng và Unicode; **Xuất PNG** vẫn tuân thủ giới hạn 500 byte UTF-8.
-- Hướng dẫn bắt đầu dùng lại các màn hình hồ sơ và mạng hiện có. Có thể chọn **Để sau** và mở lại từ menu khay hệ thống.
+- Hướng dẫn bắt đầu dùng lại các màn hình hồ sơ và mạng hiện có. Có thể chọn **Để sau** và mở lại từ thanh công cụ hoặc menu khay hệ thống.

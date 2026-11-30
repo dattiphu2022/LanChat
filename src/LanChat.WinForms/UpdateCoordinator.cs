@@ -21,14 +21,16 @@ internal sealed class UpdateCoordinator(UpdateService service) : IDisposable
     public UpdateService Service => service;
     public string SourceName => service.SourceName;
 
-    public async Task ConfigureAsync(UpdateSettings settings, CancellationToken cancellationToken = default)
+    public async Task ConfigureAsync(UpdateSettings settings, CancellationToken cancellationToken = default, bool waitForCheck = true)
     {
         if (_stopped || State.Busy) throw new InvalidOperationException("Hãy hoàn tất hoặc hủy tác vụ cập nhật trước khi đổi nguồn.");
         var before = State;
         Set(State with { Verifying = true, Message = "Đang xác minh và lưu nguồn cập nhật…" });
         var task = ConfigureCoreAsync(settings, before, cancellationToken); _operation = task;
         await task;
-        if (!_stopped) await CheckAsync(true);
+        if (_stopped) return;
+        var check = CheckAsync(true);
+        if (waitForCheck) await check;
     }
     private async Task ConfigureCoreAsync(UpdateSettings settings, UpdateState before, CancellationToken cancellationToken)
     {

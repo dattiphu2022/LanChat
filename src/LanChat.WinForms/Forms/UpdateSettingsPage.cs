@@ -8,10 +8,9 @@ internal sealed record UpdateNetworkChoice(Guid Id, string Name, IServiceProvide
 {
     public override string ToString() => Name + (Services is null ? " · Chưa kết nối" : "");
 }
-internal sealed class UpdateSettingsForm : DpiForm
+internal sealed class UpdateSettingsPage : UserControl
 {
     private readonly UpdateCoordinator _updates;
-    private readonly UpdateNetworkChoice[] _networks;
     private readonly ComboBox _source = new() { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Nguồn cập nhật" };
     private readonly ComboBox _network = new() { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Mạng chứa máy nguồn" };
     private readonly ComboBox _peer = new() { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Máy nguồn" };
@@ -24,8 +23,8 @@ internal sealed class UpdateSettingsForm : DpiForm
     private readonly Label _packageInfo = Theme.Label("Chưa chọn bộ cài.", 9);
     private readonly Label _status = Theme.Label("", 9);
     private readonly ProgressBar _progress = new() { Dock = DockStyle.Top, Maximum = 1000, Visible = false, Height = 16 };
-    private readonly Button _save = Theme.Button("Lưu", UiIcon.Save);
-    private readonly Button _verify = Theme.Secondary("Kiểm tra kết nối", UiIcon.Network);
+    private readonly Button _save = Theme.Button("Lưu cấu hình", UiIcon.Save);
+    private readonly Button _verify = Theme.Secondary("Kiểm tra kết nối máy nguồn", UiIcon.Network);
     private readonly Button _pick = Theme.Secondary("Chọn bộ cài EXE…", UiIcon.Folder);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Panel _body = new() { Dock = DockStyle.Fill, AutoScroll = true };
@@ -37,16 +36,19 @@ internal sealed class UpdateSettingsForm : DpiForm
     private bool _closed, _dirty, _populatingPeers;
     private int _peerGeneration;
 
-    public UpdateSettingsForm(UpdateCoordinator updates, UpdateNetworkChoice[] networks, Guid? selectedNetwork)
+    internal bool HasUnsavedChanges => _dirty;
+    internal Button CloseButton { get; } = Theme.Secondary("Đóng", UiIcon.Close);
+    internal event Action? InstallRequested;
+
+    public UpdateSettingsPage(UpdateCoordinator updates, UpdateNetworkChoice[] networks, Guid? selectedNetwork)
     {
-        _updates = updates; _networks = networks; var settings = updates.Service.Settings; _package = settings.Package;
-        Text = "Cài đặt cập nhật — LanChat"; Icon = AppIcon.Value; ClientSize = new Size(680, 660);
-        MinimumSize = new Size(500, 390); StartPosition = FormStartPosition.CenterParent; MinimizeBox = MaximizeBox = false; ShowInTaskbar = false;
+        _updates = updates; var settings = updates.Service.Settings; _package = settings.Package;
+        Dock = DockStyle.Fill;
         var root = Theme.Stack(4); root.Padding = new Padding(12);
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var content = Theme.Stack(7); content.Dock = DockStyle.Top; content.AutoSize = true; content.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        for (var i = 0; i < 7; i++) content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var content = Theme.Stack(8); content.Dock = DockStyle.Top; content.AutoSize = true; content.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        for (var i = 0; i < 8; i++) content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         for (var i = 0; i < 8; i++) _lan.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         for (var i = 0; i < 3; i++) _local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         for (var i = 0; i < 2; i++) _sharing.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -69,24 +71,31 @@ internal sealed class UpdateSettingsForm : DpiForm
         var localHint = Theme.Label("Bản gốc được giữ nguyên; ứng dụng tạo bản chia sẻ riêng. Chọn Bộ cài trên máy này để tự cài gói đã chọn.", 9);
         UiInteraction.Wrap(localHint, content); _local.Controls.Add(localHint, 0, 2);
         _sharing.Controls.Add(Theme.Label("Các mạng được phép nhận bộ cài"), 0, 0); _sharing.Controls.Add(_allowed, 0, 1);
-        content.Controls.Add(Theme.Label("Nguồn kiểm tra cập nhật", 11, true), 0, 0); content.Controls.Add(_source, 0, 1);
-        content.Controls.Add(_lan, 0, 2); content.Controls.Add(explanation, 0, 3); content.Controls.Add(_share, 0, 4);
-        content.Controls.Add(_sharing, 0, 5); content.Controls.Add(_local, 0, 6); _body.Controls.Add(content);
+        var updatePanel = new UpdatePanel(updates, () => _operation is null);
+        updatePanel.InstallRequested += () => InstallRequested?.Invoke();
+        content.Controls.Add(updatePanel, 0, 0);
+        content.Controls.Add(Theme.Label("Nguồn kiểm tra cập nhật", 11, true), 0, 1); content.Controls.Add(_source, 0, 2);
+        content.Controls.Add(_lan, 0, 3); content.Controls.Add(explanation, 0, 4); content.Controls.Add(_share, 0, 5);
+        content.Controls.Add(_sharing, 0, 6); content.Controls.Add(_local, 0, 7); _body.Controls.Add(content);
         void FitContent() => content.Width = Math.Max(1, _body.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2);
         _body.SizeChanged += (_, _) => FitContent(); FitContent();
         var buttons = Theme.Toolbar(); var cancelOperation = Theme.Secondary("Hủy tác vụ", UiIcon.Close); cancelOperation.Visible = false;
         cancelOperation.Click += (_, _) => { _operation?.Cancel(); _status.Text = "Đang hủy…"; };
-        buttons.Controls.AddRange([_save, cancelOperation, UiInteraction.CloseButton(this, "Hủy")]); AcceptButton = _save;
+        CloseButton.DialogResult = DialogResult.Cancel;
+        buttons.Controls.AddRange([_save, cancelOperation, CloseButton]);
         root.Controls.Add(_body, 0, 0); root.Controls.Add(_status, 0, 1); root.Controls.Add(_progress, 0, 2); root.Controls.Add(buttons, 0, 3); Controls.Add(root);
         void Refresh()
         {
             if (_closed) return;
             var busy = _operation is not null;
-            _lan.Visible = _source.SelectedIndex == (int)UpdateSourceKind.Lan;
+            _lan.Visible = explanation.Visible = _source.SelectedIndex == (int)UpdateSourceKind.Lan;
             _local.Visible = _source.SelectedIndex == (int)UpdateSourceKind.Local || _share.Checked;
             _sharing.Visible = _share.Checked; _ip.Visible = portLabel.Visible = _port.Visible = _manual.Checked;
-            _peer.Enabled = !_manual.Checked; _save.Enabled = !busy && !updates.State.Busy && _source.SelectedIndex >= 0;
-            _body.Enabled = !busy; cancelOperation.Visible = _progress.Visible = busy;
+            _save.Enabled = !busy && !updates.State.Busy && _source.SelectedIndex >= 0;
+            foreach (var control in new Control[] { _source, _lan, _local, _share, _sharing }) control.Enabled = !busy;
+            _peer.Enabled = !busy && !_manual.Checked;
+            updatePanel.RefreshState();
+            cancelOperation.Visible = _progress.Visible = busy;
             const string busyReason = "Đang có tác vụ cập nhật. Hoàn tất hoặc hủy tác vụ đó trước khi lưu nguồn mới.";
             if (updates.State.Busy && !busy) _status.Text = busyReason;
             else if (_status.Text == busyReason) _status.Text = "";
@@ -104,18 +113,15 @@ internal sealed class UpdateSettingsForm : DpiForm
         _pick.Click += async (_, _) =>
         {
             using var picker = new OpenFileDialog { Title = "Chọn bộ cài LanChat", Filter = "Bộ cài EXE (*.exe)|*.exe", CheckFileExists = true };
-            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            if (picker.ShowDialog(FindForm()) != DialogResult.OK) return;
             await RunAsync(async token =>
             {
                 var report = new Progress<FileProgress>(p => { if (!_closed && !token.IsCancellationRequested) { _progress.Value = p.Total > 0 ? (int)Math.Max(0, Math.Min(1000, p.Completed * 1000d / p.Total)) : 0; _status.Text = "Đang kiểm tra và sao chép bộ cài…"; } });
                 var package = await Task.Run(() => updates.Service.Packages.ImportAsync(picker.FileName, report, token), token);
-                token.ThrowIfCancellationRequested(); _package = package; _dirty = true; _status.Text = "Bộ cài đã sẵn sàng. Bấm Lưu để áp dụng.";
+                token.ThrowIfCancellationRequested(); _package = package; _dirty = true; _status.Text = "Bộ cài đã sẵn sàng. Bấm Lưu cấu hình để áp dụng.";
             });
         };
-        _save.Click += async (_, _) =>
-        {
-            var saved = false;
-            await RunAsync(async token =>
+        _save.Click += async (_, _) => await RunAsync(async token =>
         {
             if (updates.State.Busy) throw new InvalidOperationException("Hãy hoàn tất hoặc hủy tác vụ cập nhật trước.");
             if (_source.SelectedIndex == (int)UpdateSourceKind.Lan) await VerifyAsync(token);
@@ -123,11 +129,11 @@ internal sealed class UpdateSettingsForm : DpiForm
             var candidate = new UpdateSettings((UpdateSourceKind)_source.SelectedIndex, network?.Id ?? Guid.Empty,
                 _verified?.NodeId ?? Guid.Empty, _verified?.Address ?? "", _verified?.Port ?? 54546, _verifiedName, _package, _share.Checked,
                 _allowed.CheckedItems.Cast<UpdateNetworkChoice>().Select(n => n.Id).ToArray());
-            await updates.ConfigureAsync(candidate, token);
-            _dirty = false; saved = true;
+            await updates.ConfigureAsync(candidate, token, waitForCheck: false);
+            _dirty = false;
+            _status.Text = "Đã lưu cấu hình.";
+            _body.ScrollControlIntoView(updatePanel);
         });
-            if (saved && !_closed) DialogResult = DialogResult.OK;
-        };
         async Task RunAsync(Func<CancellationToken, Task> action)
         {
             if (_operation is not null || _closed) return;
@@ -138,14 +144,16 @@ internal sealed class UpdateSettingsForm : DpiForm
             finally { _operation = null; Refresh(); }
         }
         void OnUpdateChanged() => Refresh(); updates.Changed += OnUpdateChanged;
-        FormClosing += (_, e) =>
-        {
-            if (_operation is not null) { e.Cancel = true; _operation.Cancel(); _status.Text = "Đang hoàn tất hoặc hủy tác vụ. Vui lòng chờ rồi đóng lại."; }
-            else if (DialogResult != DialogResult.OK && _dirty && !UiInteraction.Discard(this, "Bỏ các thay đổi nguồn cập nhật chưa lưu?")) e.Cancel = true;
-        };
         Disposed += (_, _) => { if (_closed) return; _closed = true; updates.Changed -= OnUpdateChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
-        Shown += async (_, _) => { _source.Focus(); await LoadPeersAsync(); Refresh(); };
+        Load += async (_, _) => { await LoadPeersAsync(); Refresh(); };
         Refresh();
+    }
+    internal bool FinishOperationBeforeClosing()
+    {
+        if (_operation is null) return true;
+        _operation.Cancel();
+        _status.Text = "Đang hoàn tất hoặc hủy tác vụ. Vui lòng chờ rồi đóng lại.";
+        return false;
     }
     private async Task LoadPeersAsync()
     {

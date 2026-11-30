@@ -49,6 +49,13 @@ public sealed partial class WindowsUiTests
         messages[0].Text = new string('x', 501); chat.Bind(conversation, messages, author, [], false);
         Assert.False(Button(chat, "Xuất QR").Enabled); Assert.True(Button(chat, "Chuyển tiếp").Enabled); Assert.True(boxes[0].Checked);
         Button(chat, "Hủy chọn").PerformClick(); Assert.All(boxes, b => Assert.False(b.Visible));
+        var menu = controls[2].ContextMenuStrip!;
+        menu.Show(controls[2], System.Drawing.Point.Empty);
+        menu.Items.Cast<ToolStripItem>().Single(item => item.Text == "Chọn nhiều").PerformClick();
+        menu.Close();
+        Assert.Same(boxes[2], Assert.Single(boxes, box => box.Checked));
+        Assert.True(Button(chat, "Chuyển tiếp").Enabled);
+        Assert.True(Button(chat, "Xuất QR").Enabled);
         Assert.Equal("Bản nháp phải giữ", chat.Draft().Text);
     });
 }

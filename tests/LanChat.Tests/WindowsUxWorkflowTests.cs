@@ -2,14 +2,131 @@ using System.Drawing;
 using System.Windows.Forms;
 using LanChat.Application;
 using LanChat.Domain;
+using LanChat.Infrastructure;
 using LanChat.WinForms.Controls;
 using LanChat.WinForms.Forms;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LanChat.Tests;
 
 public sealed partial class WindowsUiTests
 {
+    [Fact]
+    public Task ExpandingHistorySearchRunsTheCurrentQuery() => OnUi(async host =>
+    {
+        var requested = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var panel = new ConversationPanel { Visible = true };
+        host.Controls.Add(panel);
+        panel.FocusSearch();
+        Children(panel).OfType<PromptTextBox>().Single(input => input.AccessibleName == "Tìm tin nhắn trong hội thoại").Text = "  tro ly ";
+        string? query = null;
+        panel.GlobalSearchRequested += value => query = value;
+        Button(panel, "Tìm trong toàn bộ lịch sử…").PerformClick();
+        Assert.Equal("tro ly", query);
+        using var search = new MessageSearchForm((text, _) =>
+        {
+            requested.TrySetResult(text);
+            return Task.FromResult(Array.Empty<SearchResult>());
+        }, [], query!);
+        search.Show(host);
+        Assert.Equal("tro ly", await requested.Task);
+        await Until(() => Children(search).OfType<Label>().Any(label => label.Text == "Không tìm thấy tin nhắn."));
+    });
+
+    [Fact]
+    public Task TransferShortcutFindsFilteredFileAndRetainsUnavailableSourceFeedback() => OnUi(async host =>
+    {
+        using var actions = new AttachmentActions(new HeldPreparation());
+        var file = new AttachmentDto(Guid.NewGuid(), Guid.NewGuid(), "Báo cáo.docx", "application/octet-stream", 2048, new string('a', 64));
+        var entry = new TransferEntry(file, "Nhóm kiểm thử", Guid.NewGuid());
+        TransferEntry? requested = null;
+        using var center = new TransferCenterForm(actions, CancellationToken.None, _ => Task.FromResult(new[] { entry }),
+            openMessage: item => { requested = item; return Task.FromResult(false); });
+        center.Show(host);
+        var grid = Children(center).OfType<DataGridView>().Single();
+        await Until(() => grid.Rows.Count == 1);
+        var filter = Children(center).OfType<PromptTextBox>().Single();
+        filter.Text = "Tên khác";
+        Assert.False(grid.Rows[0].Visible);
+        await center.SelectAttachmentAsync(file.Id);
+        Assert.Equal("", filter.Text);
+        Assert.Same(grid.Rows[0], grid.CurrentRow);
+        Button(center, "Về tin nhắn gốc").PerformClick();
+        Assert.Equal(entry, requested);
+        Assert.Contains(Children(center).OfType<Label>(), label => label.Text.Contains("đã bị thu hồi"));
+        Assert.True(center.Visible);
+    });
+
+    [Fact]
+    public Task CurrentNetworkScanUsesTheSameActionFromConnectionAndDetails() => OnUi(async host =>
+    {
+        await using var left = new TestNode(Guid.NewGuid(), FrameworkIO.RandomBytes(32));
+        await using var right = new TestNode(Guid.NewGuid(), FrameworkIO.RandomBytes(32));
+        await left.InitializeAsync();
+        await right.InitializeAsync();
+        var leftScan = new EmptyScanner();
+        var rightScan = new EmptyScanner();
+        MainForm CreateView(TestNode node, ILanScanner scanner)
+        {
+            var view = ActivatorUtilities.CreateInstance<MainForm>(node.Host.Services, scanner,
+                new ChatImageService(node.Host.Services.GetRequiredService<IFileTransferService>()));
+            view.EmbedInWorkspace((_, _, _, _) => { }, () => true);
+            return view;
+        }
+        using var tabs = new TabControl { Dock = DockStyle.Fill };
+        using var first = CreateView(left, leftScan);
+        using var second = CreateView(right, rightScan);
+        foreach (var view in new[] { first, second })
+        {
+            var page = new TabPage();
+            tabs.TabPages.Add(page);
+            view.Dock = DockStyle.Fill;
+            page.Controls.Add(view);
+            view.Show();
+        }
+        host.Controls.Add(tabs);
+        await first.StartViewAsync();
+        var strip = Children(first).OfType<StatusStrip>().Single();
+        var actions = strip.Items.OfType<ToolStripDropDownButton>().Single();
+        var diagnostics = strip.Items.OfType<ToolStripButton>().Single();
+        Assert.False(diagnostics.Available);
+        actions.DropDownItems.Cast<ToolStripItem>().Single(item => item.Text == "Quét mạng hiện tại").PerformClick();
+        await Until(() => diagnostics.Available);
+        Assert.Equal(1, leftScan.Count);
+        Assert.Equal(0, rightScan.Count);
+
+        var driver = Signal();
+        host.BeginInvoke((Action)(async () =>
+        {
+            NetworkForm? details = null;
+            try
+            {
+                await Until(() => (details = System.Windows.Forms.Application.OpenForms.OfType<NetworkForm>().FirstOrDefault()) is not null);
+                Assert.True(Button(details!, "Xem chẩn đoán").Visible);
+                Button(details!, "Quét mạng hiện tại").PerformClick();
+                await Until(() => leftScan.Count == 2 && Button(details!, "Xem chẩn đoán").Visible);
+                Assert.Equal(0, rightScan.Count);
+                driver.TrySetResult(true);
+            }
+            catch (Exception ex) { driver.TrySetException(ex); }
+            finally { details?.Close(); }
+        }));
+        actions.DropDownItems.Cast<ToolStripItem>().Single(item => item.Text == "Kiểm tra mạng…").PerformClick();
+        await driver.Task;
+    });
+
+    private sealed class EmptyScanner : ILanScanner
+    {
+        public int Count { get; private set; }
+        public Task<IReadOnlyList<DiscoveredPeerDto>> ScanAsync(CancellationToken cancellationToken,
+            IProgress<LanScanProgress>? progress)
+        {
+            Count++;
+            return Task.FromResult<IReadOnlyList<DiscoveredPeerDto>>([]);
+        }
+    }
+
     [Fact]
     public Task MemberSearchPreservesHiddenUnsavedEdits() => OnUi(host =>
     {
@@ -58,7 +175,7 @@ public sealed partial class WindowsUiTests
     {
         using var network=new CancellationTokenSource(); var files=new HeldPreparation(); using var actions=new AttachmentActions(files);
         var file=new AttachmentDto(Guid.NewGuid(),Guid.NewGuid(),"Báo cáo.docx","application/octet-stream",2048,new string('a',64));
-        using var center=new TransferCenterForm(actions,network.Token,_=>Task.FromResult(new[] {new TransferEntry(file,"Nhóm kiểm thử")}));
+        using var center=new TransferCenterForm(actions,network.Token,_=>Task.FromResult(new[] {new TransferEntry(file,"Nhóm kiểm thử",Guid.NewGuid())}));
         center.Show(host); await Until(()=>Children(center).OfType<DataGridView>().Single().Rows.Count==1);
         var grid=Children(center).OfType<DataGridView>().Single(); grid.CurrentCell=grid.Rows[0].Cells[0];
         Button(center,"Chuẩn bị / Thử lại").PerformClick(); await files.Started.Task;

@@ -57,7 +57,7 @@ internal sealed class UpdateService : IDisposable
         UpdateSourceKind.GitHub => _github,
         UpdateSourceKind.Local => new LocalUpdateSource(Packages, Settings.Package),
         UpdateSourceKind.Lan => new LanUpdateSource(Settings, ResolveNetwork),
-        _ => throw new IOException(SettingsError ?? "Hãy chọn nguồn trong Cài đặt cập nhật.")
+        _ => throw new IOException(SettingsError ?? "Hãy chọn nguồn trong Cài đặt → Cập nhật.")
     };
     private static void ValidateSettings(UpdateSettings settings)
     {

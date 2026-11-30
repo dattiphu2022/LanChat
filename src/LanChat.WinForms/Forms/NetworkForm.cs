@@ -11,13 +11,20 @@ public sealed class NetworkForm : DpiForm
 {
     private readonly TextBox _network = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
     private readonly TextBox _cluster = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
-    public NetworkForm(IChatStore store, NodeOptions options, ILocalNetworkInfoProvider networks, IConsensusService consensus, ILanScanner scanner, IServiceProvider services)
+    private readonly IconTabControl _tabs = new(UiIcon.Network, UiIcon.People, UiIcon.Storage, UiIcon.Diagnostics, UiIcon.Key)
+        { Dock = DockStyle.Fill, Multiline = true };
+    private readonly TabPage _connectionPage;
+    private readonly IconButton _scan = Theme.Button("Quét mạng hiện tại", UiIcon.Scan);
+    private readonly Label _scanStatus = Theme.Label("");
+    private readonly Button _scanDiagnostics = Theme.Secondary("Xem chẩn đoán", UiIcon.Diagnostics);
+    internal event Func<Task>? ScanRequested;
+
+    public NetworkForm(IChatStore store, NodeOptions options, ILocalNetworkInfoProvider networks, IConsensusService consensus, IServiceProvider services)
     {
         Icon = AppIcon.Value;
         Text = "Quản lý kết nối mạng chat"; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(740, 640); MinimumSize = new Size(650, 450);
-        var tabs = new IconTabControl(UiIcon.Network, UiIcon.People, UiIcon.Storage, UiIcon.Diagnostics, UiIcon.Key)
-            { Dock = DockStyle.Fill, Multiline = true };
-        var network = tabs.CreatePage("Kết nối", UiIcon.Network);
+        var tabs = _tabs;
+        var network = _connectionPage = tabs.CreatePage("Kết nối", UiIcon.Network);
         var cluster = tabs.CreatePage("Điều phối và mã mời", UiIcon.People);
         var storage = tabs.CreatePage("Lưu trữ", UiIcon.Storage);
         var diagnostics = tabs.CreatePage("Chẩn đoán", UiIcon.Diagnostics);
@@ -27,16 +34,25 @@ public sealed class NetworkForm : DpiForm
         var footer = Theme.Toolbar(); footer.FlowDirection = FlowDirection.RightToLeft; footer.Controls.Add(UiInteraction.CloseButton(this));
         root.Controls.Add(tabs, 0, 0); root.Controls.Add(footer, 0, 1); Controls.Add(root);
         var showDiagnostics = Theme.Button("Mở chẩn đoán mạng chat", UiIcon.Diagnostics); diagnostics.Controls.Add(showDiagnostics);
-        showDiagnostics.Click += (_, _) => { using var form = ActivatorUtilities.CreateInstance<ClusterDiagnosticsForm>(services); UiInteraction.ShowDialog(form, this); };
+        void OpenDiagnostics()
+        {
+            using var form = ActivatorUtilities.CreateInstance<ClusterDiagnosticsForm>(services);
+            UiInteraction.ShowDialog(form, this);
+        }
+        showDiagnostics.Click += (_, _) => OpenDiagnostics();
         var networkLayout = Theme.Stack(3); networkLayout.Padding = new Padding(8);
         networkLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         networkLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         networkLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var scan = Theme.Button("Quét mạng", UiIcon.Scan); scan.Dock = DockStyle.Left;
-        var scanStatus = Theme.Label(""); UiInteraction.Wrap(scanStatus, networkLayout);
+        var scanActions = Theme.Toolbar();
+        scanActions.Controls.AddRange([_scan, _scanDiagnostics]);
+        _scanDiagnostics.Click += (_, _) => OpenDiagnostics();
+        _scanDiagnostics.Visible = false;
+        _scan.Click += async (_, _) => { if (ScanRequested is { } scan) await scan(); };
+        UiInteraction.Wrap(_scanStatus, networkLayout);
         networkLayout.Controls.Add(_network, 0, 0);
-        networkLayout.Controls.Add(scanStatus, 0, 1);
-        networkLayout.Controls.Add(scan, 0, 2);
+        networkLayout.Controls.Add(_scanStatus, 0, 1);
+        networkLayout.Controls.Add(scanActions, 0, 2);
         network.Controls.Add(networkLayout);
         var scanLifetime = new CancellationTokenSource(); FormClosed += (_, _) => scanLifetime.Cancel();
         var keysLayout = Theme.Stack(3); keysLayout.Padding = new Padding(10);
@@ -64,31 +80,6 @@ public sealed class NetworkForm : DpiForm
         }
         refreshKeys.Click += async (_, _) => await ReadFingerprintsAsync();
         tabs.SelectedIndexChanged += async (_, _) => { if (tabs.SelectedTab == encryption) await ReadFingerprintsAsync(); };
-        CancellationTokenSource? currentScan = null;
-        scan.Click += async (_, _) =>
-        {
-            if (currentScan is not null) { currentScan.Cancel(); return; }
-            var stop = CancellationTokenSource.CreateLinkedTokenSource(scanLifetime.Token);
-            currentScan = stop; scan.Text = "Dừng quét"; scan.Icon = UiIcon.Stop; scanStatus.Text = "Đang quét mạng…";
-            try
-            {
-                var progress = new Progress<LanScanProgress>(p =>
-                {
-                    if (!IsDisposed && currentScan == stop)
-                        scanStatus.Text = $"Đã kiểm tra {p.Checked} địa chỉ · {p.Discovered} máy";
-                });
-                var peers = await scanner.ScanAsync(stop.Token, progress);
-                if (!IsDisposed) scanStatus.Text = $"Đã tìm thấy {peers.Count} máy.";
-            }
-            catch (OperationCanceledException) { if (!IsDisposed) scanStatus.Text = "Đã dừng quét."; }
-            catch (Exception ex) { if (!IsDisposed) scanStatus.Text = UiText.HideIpAddresses(ex.Message); }
-            finally
-            {
-                currentScan = null;
-                stop.Dispose();
-                if (!IsDisposed) { scan.Text = "Quét mạng"; scan.Icon = UiIcon.Scan; }
-            }
-        };
         var clusterLayout = Theme.Stack(4); clusterLayout.Padding = new Padding(8);
         clusterLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 120));
         clusterLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -220,5 +211,14 @@ public sealed class NetworkForm : DpiForm
             catch (OperationCanceledException) when (scanLifetime.IsCancellationRequested) { }
             catch (Exception ex) { if (!IsDisposed) MessageBox.Show(UiInteraction.Owner(this), UiText.HideIpAddresses(ex.Message), "Không tải được cài đặt"); }
         };
+    }
+    internal void ShowConnection() => _tabs.SelectedTab = _connectionPage;
+
+    internal void ShowScanState(bool scanning, string status, bool showDiagnostics)
+    {
+        _scan.Text = scanning ? "Dừng quét" : "Quét mạng hiện tại";
+        _scan.Icon = scanning ? UiIcon.Stop : UiIcon.Scan;
+        _scanStatus.Text = status;
+        _scanDiagnostics.Visible = showDiagnostics;
     }
 }

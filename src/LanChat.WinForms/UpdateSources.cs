@@ -29,7 +29,7 @@ internal sealed class LocalUpdateSource(LocalUpdatePackages packages, UpdatePack
     public Task<UpdateCheck> CheckAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (!UpdatePackage.IsValid(package) || !File.Exists(packages.PackagePath(package!))) throw new IOException("Chưa chọn bộ cài hoặc bản cục bộ đã mất. Hãy mở Cài đặt cập nhật để chọn lại.");
+        if (!UpdatePackage.IsValid(package) || !File.Exists(packages.PackagePath(package!))) throw new IOException("Chưa chọn bộ cài hoặc bản cục bộ đã mất. Hãy mở Cài đặt → Cập nhật để chọn lại.");
         return Task.FromResult(new UpdateCheck(UpdateRelease.From(package!, Key), "Bộ cài cục bộ đã sẵn sàng."));
     }
     public Task<Stream> OpenAsync(UpdateRelease release, CancellationToken ct)

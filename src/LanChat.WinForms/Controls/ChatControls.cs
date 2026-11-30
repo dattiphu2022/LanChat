@@ -101,7 +101,7 @@ public sealed class MessageBubbleControl : UserControl
                 QuoteRequested?.Invoke(message.ConversationId, id);
         };
         foreach (var (caption, action, icon) in new[] { ("Trả lời", "reply", UiIcon.Reply), ("Sao chép", "copy", UiIcon.Copy),
-            ("Chuyển tiếp", "forward", UiIcon.Forward), ("Sửa", "edit", UiIcon.Edit), ("Thu hồi", "recall", UiIcon.Restore),
+            ("Chuyển tiếp", "forward", UiIcon.Forward), ("Chọn nhiều", "select", UiIcon.Check), ("Sửa", "edit", UiIcon.Edit), ("Thu hồi", "recall", UiIcon.Restore),
             ("Xóa phía tôi", "delete", UiIcon.Delete) })
         {
             var item = _menu.Items.Add(caption, UiIcons.ForMenu(icon)); item.Tag = action;
@@ -460,7 +460,13 @@ public sealed class MessageListControl : UserControl
     internal Guid[] ForwardIds => _selection.ForwardIds;
     internal QrText SelectedText => _selection.Text;
     internal event Action? SelectionChanged;
-    internal void BeginSelection() { _selection.Begin(); RefreshSelection(true); }
+    internal void BeginSelection(Guid? messageId = null)
+    {
+        if (messageId is Guid id && !_selection.CanSelect(id)) return;
+        _selection.Begin();
+        if (messageId is Guid selected) _selection.Select(selected, true);
+        RefreshSelection(true);
+    }
     internal void EndSelection() { _selection.End(); RefreshSelection(true); }
     internal void SelectAll() { _selection.All(); RefreshSelection(false); }
     internal void ClearSelection() { _selection.Clear(); RefreshSelection(false); }
@@ -1380,7 +1386,12 @@ public sealed class ChatViewControl : UserControl
         _new.VisibleChanged += (_, _) => FitComposer();
         _selectionBar.VisibleChanged += (_, _) => FitComposer(); _selectionBar.SizeChanged += (_, _) => FitComposer();
         DpiChangedAfterParent += (_, _) => FitComposer();
-        _messages.ActionRequested += (m, a) => ActionRequested?.Invoke(m, a); _messages.FileRequested += f => FileRequested?.Invoke(f);
+        _messages.ActionRequested += (m, a) =>
+        {
+            if (a == "select") { if (!_loading) _messages.BeginSelection(m.Id); }
+            else ActionRequested?.Invoke(m, a);
+        };
+        _messages.FileRequested += f => FileRequested?.Invoke(f);
         _messages.AttachmentCommandRequested += (f, command) => AttachmentCommandRequested?.Invoke(f, command);
         _messages.QuoteRequested += (conversationId, messageId) => QuoteRequested?.Invoke(conversationId, messageId);
         _input.InstallDrop(this); _input.InstallDrop(_messages);

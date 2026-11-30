@@ -11,7 +11,7 @@ namespace LanChat.Tests;
 public sealed partial class WindowsUiTests
 {
     [Theory]
-    [InlineData(96)] [InlineData(144)] [InlineData(192)]
+    [InlineData(96)] [InlineData(120)] [InlineData(144)] [InlineData(192)]
     public Task CompactWorkspaceUsesTitleAndKeepsUpdateActionsAccessible(int dpi) => OnUi(async host =>
     {
         var allowDownload = Signal();
@@ -25,40 +25,42 @@ public sealed partial class WindowsUiTests
         workspace.Show(host);
         using var fonts = SimulateDpi(workspace, dpi);
         workspace.ClientSize = new Size(660 * dpi / 96, 450 * dpi / 96);
-        var install = Button(workspace, "Tải và Cài đặt");
-        var cancel = Button(workspace, "Hủy tải");
-        var more = (IconButton)Button(workspace, "Thêm");
-        Assert.Same(more.Parent, install.Parent);
-        Assert.Same(more.Parent, cancel.Parent);
-        Assert.Same(install, more.Parent!.Controls.Cast<Control>().Last());
-        Assert.False(install.Visible);
-        Assert.False(cancel.Visible);
+        var shortcut = Children(workspace).OfType<Button>().Single(button => button.AccessibleName == "Có bản cập nhật");
+        var about = Button(workspace, "Giới thiệu");
+        var guide = Button(workspace, "Hướng dẫn bắt đầu");
+        Assert.Same(about.Parent, guide.Parent);
+        Assert.Same(about.Parent, shortcut.Parent);
+        Assert.Same(shortcut, about.Parent!.Controls.Cast<Control>().Last());
+        Assert.DoesNotContain(Children(workspace).OfType<Button>(), button => button.Text == "Thêm");
+        Assert.False(shortcut.Visible);
+        Assert.DoesNotContain(Children(workspace).OfType<Button>(), button => button.Text == "Hủy tải");
         var controller = (UpdateCoordinator)typeof(NetworkWorkspace).GetField("_updates", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(workspace)!;
         controller.Notify("Bạn đang dùng phiên bản mới nhất.");
-        Assert.Contains("Bạn đang dùng phiên bản mới nhất.", workspace.Text);
+        Assert.DoesNotContain("Bạn đang dùng phiên bản mới nhất.", workspace.Text);
         Assert.Contains(NodeInfoDto.CurrentApplicationVersion, workspace.Text);
-        Assert.False(install.Visible);
+        Assert.False(shortcut.Visible);
         var check = controller.CheckAsync(true);
         try
         {
             await Until(() => controller.State.Downloading);
-            Assert.True(install.Visible);
-            Assert.False(install.Enabled);
-            Assert.True(cancel.Visible);
-            Assert.True(cancel.Enabled);
+            Assert.True(shortcut.Visible);
+            Assert.True(shortcut.Enabled);
             AssertToolbarFits();
         }
         finally { allowDownload.TrySetResult(true); }
         await check;
         Assert.True(controller.State.Ready);
-        Assert.True(install.Visible);
-        Assert.True(install.Enabled);
-        Assert.False(cancel.Visible);
-        Assert.True(more.ShowBadge);
+        Assert.True(shortcut.Visible);
+        Assert.True(shortcut.Enabled);
         Assert.Null(workspace.PendingInstaller);
+        Assert.Empty(shortcut.Text);
         AssertToolbarFits();
         void AssertToolbarFits()
         {
+            Assert.True(about.Visible && guide.Visible);
+            Assert.Equal(Button(workspace, "Cài đặt").Top, about.Top);
+            Assert.Equal(about.Top, guide.Top);
+            Assert.Equal(about.Top, shortcut.Top);
             foreach (var button in Children(workspace).OfType<Button>().Where(b => b.Visible))
             {
                 var bounds = button.RectangleToScreen(button.ClientRectangle);
@@ -74,5 +76,8 @@ public sealed partial class WindowsUiTests
             Directory.CreateDirectory(captures); using var bitmap = new Bitmap(workspace.Width, workspace.Height);
             workspace.DrawToBitmap(bitmap, new Rectangle(Point.Empty, workspace.Size)); bitmap.Save(Path.Combine(captures, $"compact-workspace-{dpi}.png"));
         }
+        workspace.ClientSize = new Size(1000 * dpi / 96, 450 * dpi / 96);
+        Assert.Equal("Có bản cập nhật", shortcut.Text);
+        AssertToolbarFits();
     });
 }

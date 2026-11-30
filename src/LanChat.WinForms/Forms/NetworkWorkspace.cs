@@ -16,10 +16,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
     private readonly Dictionary<Guid, (RunningNetwork Network, MainForm View, TabPage Tab)> _running = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, IServiceProvider> _updateNetworks = new();
     private readonly IconButton _scanButton = Theme.Secondary("Quét tất cả", UiIcon.Scan);
-    private IconButton? _moreButton;
     private readonly System.Windows.Forms.Timer _unreadReminder = new();
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 60 * 1000 };
-    private readonly Button _restoreDefaultButton;
     private readonly Button _manageNetworksButton;
     private readonly Label _feedback = Theme.Label("");
     private readonly NotifyIcon _tray = new() { Icon = AppIcon.Value, Text = "LanChat", Visible = true };
@@ -41,7 +39,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
         _updates = new UpdateCoordinator(updates);
         updates.ResolveNetwork = id => _updateNetworks.TryGetValue(id, out var services) ? services : null;
         Icon = AppIcon.Value;
-        _updates.Changed += RefreshWindowTitle;
+        Text = $"LanChat v{NodeInfoDto.CurrentApplicationVersion}";
+        _updates.Changed += RefreshUpdateButton;
         ClientSize = new Size(1260, 840); MinimumSize = new Size(660, 450);
         StartPosition = FormStartPosition.CenterScreen;
         var root = Theme.Stack(3);
@@ -53,8 +52,6 @@ internal sealed partial class NetworkWorkspace : DpiForm
         void Compact(Button button)
         { button.Font = Theme.GetFont(9, false); button.MinimumSize = new Size(0, 28); button.Padding = new Padding(6, 1, 6, 1); button.Margin = new Padding(2, 1, 2, 1); }
         Compact(_scanButton);
-        Compact(_updateButton);
-        Compact(_cancelUpdateButton);
         var actionTips = new ToolTip();
         actionTips.SetToolTip(_scanButton, "Tìm lại máy trên tất cả mạng chat đang mở; bấm lần nữa để dừng quét.");
         Disposed += (_, _) => actionTips.Dispose();
@@ -75,25 +72,18 @@ internal sealed partial class NetworkWorkspace : DpiForm
         _scanButton.Click += async (_, _) => { if (_scan is not null) _scan.Cancel(); else if (!_busy && !_installing) await ScanAsync(); };
         actions.Controls.Add(_scanButton);
         _manageNetworksButton = AddAction("Mạng chat", UiIcon.Network, ManageAsync, changesNetworks: true);
-        _restoreDefaultButton = AddAction("Khôi phục mạng mặc định", UiIcon.Restore, RestoreDefaultNetworkAsync, changesNetworks: true);
-        _restoreDefaultButton.Visible = _catalog.CanRestoreDefaultNetwork && !_catalog.Entries.Any(_catalog.IsDefault);
-        AddAction("Cài đặt", UiIcon.Settings, SettingsAsync);
-        var moreMenu = new ThemeMenuStrip();
-        moreMenu.Items.Add(_aboutMenuItem);
-        _aboutMenuItem.Click += async (_, _) => await RunAsync(ShowAboutAsync);
-        moreMenu.Items.Add("Cài đặt cập nhật…", UiIcons.ForMenu(UiIcon.Settings), async (_, _) => await RunAsync(() => { ShowUpdateSettings(); return Task.CompletedTask; }));
-        moreMenu.Items.Add("Hướng dẫn bắt đầu…", UiIcons.ForMenu(UiIcon.Book), async (_, _) => await RunAsync(ShowGettingStartedAsync));
-        _moreButton = (IconButton)AddAction("Thêm", UiIcon.More, () =>
-        { moreMenu.Show(_moreButton!, new Point(0, _moreButton!.Height)); return Task.CompletedTask; });
-        _moreButton.ContextMenuStrip = moreMenu;
-        _moreButton.AccessibleName = "Thêm: giới thiệu, cập nhật và hướng dẫn";
-        RefreshWindowTitle();
-        actionTips.SetToolTip(_moreButton, _moreButton.AccessibleName);
-        actions.Controls.Add(_cancelUpdateButton);
-        actions.Controls.Add(_updateButton);
-        _updateButton.Click += async (_, _) => await ApplyToolbarUpdateAsync();
-        _cancelUpdateButton.Click += (_, _) => _updates.CancelDownload();
-        Disposed += (_, _) => moreMenu.Dispose();
+        AddAction("Cài đặt", UiIcon.Settings, () => SettingsAsync());
+        AddAction("Giới thiệu", UiIcon.Info, ShowAboutAsync);
+        AddAction("Hướng dẫn bắt đầu", UiIcon.Book, ShowGettingStartedAsync);
+        _updateButton = AddAction("Có bản cập nhật", UiIcon.Download, () => SettingsAsync(openUpdates: true));
+        _updateButton.AccessibleName = "Có bản cập nhật";
+        actionTips.SetToolTip(_updateButton, _updateButton.AccessibleName);
+        void FitUpdateLabel() => _updateButton.Text = actions.ClientSize.Width < this.ScalePixels(740)
+            ? "" : _updateButton.AccessibleName;
+        actions.SizeChanged += (_, _) => FitUpdateLabel();
+        DpiChanged += (_, _) => FitUpdateLabel();
+        FitUpdateLabel();
+        RefreshUpdateButton();
         root.Controls.Add(actions, 0, 0); root.Controls.Add(_feedback, 0, 1);
         root.Controls.Add(_tabs, 0, 2);
         Controls.Add(root);
@@ -122,7 +112,7 @@ internal sealed partial class NetworkWorkspace : DpiForm
         };
         _unreadReminder.Tick += (_, _) => ShowUnreadReminder();
         _updateTimer.Tick += async (_, _) => { if (!_exiting && !_installing) await _updates.CheckAsync(manual: false); };
-        FormClosed += (_, _) => { _updateTimer.Stop(); _updateTimer.Dispose(); trayMenu.Dispose(); _updates.Changed -= RefreshWindowTitle; _updates.Dispose(); };
+        FormClosed += (_, _) => { _updateTimer.Stop(); _updateTimer.Dispose(); trayMenu.Dispose(); _updates.Changed -= RefreshUpdateButton; _updates.Dispose(); };
         FormClosing += ClosingAsync;
     }
 
@@ -175,14 +165,13 @@ internal sealed partial class NetworkWorkspace : DpiForm
         _ = _updates.CheckAsync(manual: false);
         _updateTimer.Start();
         if (!_catalog.UiPreferences.OnboardingCompleted && (!_catalog.HasSavedProfile || _running.Count == 0))
-            await ShowGettingStartedAsync();
+            await RunAsync(ShowGettingStartedAsync);
     }
 
     private async Task LoadNetworksAsync()
     {
         await _catalog.LoadAsync();
         await ApplyConfiguredThemeAsync();
-        _restoreDefaultButton.Visible = _catalog.CanRestoreDefaultNetwork;
         var failures = new List<string>();
         if (_catalog.DefaultNetworkError is string defaultError) failures.Add(defaultError);
         foreach (var entry in _catalog.Entries.OrderByDescending(e => e.Primary))
@@ -196,8 +185,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
             _running.Count == 0 ? NoNetworkMessage : "";
     }
 
-    private string NoNetworkMessage => _catalog.CanRestoreDefaultNetwork
-        ? "Chọn Khôi phục mạng mặc định để tiếp tục chat."
+    private string NoNetworkMessage => _catalog.CanRestoreDefaultNetwork && !_catalog.Entries.Any(_catalog.IsDefault)
+        ? "Mở Mạng chat rồi chọn Khôi phục mạng mặc định để tiếp tục chat."
         : "Mở Mạng chat rồi chọn Thêm mã hoặc Tạo mạng để bắt đầu.";
 
     private async Task OpenNetworkAsync(NetworkEntry entry, bool allowUpgrade = false)
@@ -215,6 +204,13 @@ internal sealed partial class NetworkWorkspace : DpiForm
                 () => Visible && WindowState != FormWindowState.Minimized && _tabs.SelectedTab == tab);
             view.ApplyPreferences(_catalog.UiPreferences);
             view.ManageNetworksRequested += async () => await RunAsync(ManageAsync);
+            view.ActivateNetworkRequested += () =>
+            {
+                if (!_tabs.Enabled || _busy || !_running.ContainsKey(entry.Id) || UiInteraction.ForegroundDialog(this) is not null)
+                    return false;
+                _tabs.SelectedTab = tab;
+                return true;
+            };
             view.Dock = DockStyle.Fill;
             tab.Controls.Add(view); _tabs.TabPages.Add(tab);
             _running.Add(entry.Id, (network, view, tab));
@@ -321,9 +317,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
 
     private Task ShowAboutAsync()
     {
-        using var dialog = new AboutForm(_updates, () => _scan is null && !_running.Values.Any(item => item.View.HasActiveWork), ShowUpdateSettings);
+        using var dialog = new AboutForm();
         UiInteraction.ShowDialog(dialog, this);
-        _installRequested = dialog.InstallRequested;
         return Task.CompletedTask;
     }
 
@@ -372,12 +367,12 @@ internal sealed partial class NetworkWorkspace : DpiForm
     private async Task ShowGettingStartedAsync()
     {
         using var guide = new GettingStartedForm(() => _catalog.Profile.Name, () => _running.Count > 0,
-            SettingsAsync, ManageAsync, ScanAsync);
+            () => SettingsAsync(), ManageAsync, ScanAsync);
         UiInteraction.ShowDialog(guide, this);
         await _catalog.SaveUiPreferencesAsync(_catalog.UiPreferences with { OnboardingCompleted = true });
     }
 
-    private Task SettingsAsync()
+    private Task SettingsAsync(bool openUpdates = false)
     {
         var profile = _catalog.Profile;
         var runAsAdministrator = _startup.RunAsAdministrator;
@@ -390,7 +385,7 @@ internal sealed partial class NetworkWorkspace : DpiForm
                 await _catalog.ApplyProfileAsync(network.Network.Services.GetRequiredService<IChatStore>());
                 await network.View.UpdateProfileAsync();
             }
-        }, ShowUpdateSettings, _catalog.UiPreferences, async preferences =>
+        }, _catalog.UiPreferences, async preferences =>
         {
             await _catalog.SaveUiPreferencesAsync(preferences);
             UpdateReminderTimer(restart: true);
@@ -401,7 +396,11 @@ internal sealed partial class NetworkWorkspace : DpiForm
             if (enabled != runAsAdministrator) _startup.RunAsAdministrator = enabled;
             _restartAsAdministrator = enabled && !Program.IsAdministrator();
         });
-        UiInteraction.ShowDialog(dialog, this);
+        var choices = _catalog.Entries.Select(entry => _running.TryGetValue(entry.Id, out var running)
+            ? new UpdateNetworkChoice(entry.Id, entry.Name, running.Network.Services, running.Network.Port)
+            : new UpdateNetworkChoice(entry.Id, entry.Name, null, NodeOptions.DefaultServicePort)).ToArray();
+        dialog.AddUpdates(_updates, choices, _tabs.SelectedTab?.Tag as Guid?, openUpdates);
+        _installRequested = UiInteraction.ShowDialog(dialog, this) == DialogResult.Yes;
         return Task.CompletedTask;
     }
 
@@ -434,21 +433,11 @@ internal sealed partial class NetworkWorkspace : DpiForm
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
-    private void ShowUpdateSettings()
-    {
-        var choices = _catalog.Entries.Select(entry => new UpdateNetworkChoice(entry.Id, entry.Name,
-            _running.TryGetValue(entry.Id, out var running) ? running.Network.Services : null,
-            _running.TryGetValue(entry.Id, out var connected) ? connected.Network.Port : NodeOptions.DefaultServicePort)).ToArray();
-        using var form = new UpdateSettingsForm(_updates, choices, _tabs.SelectedTab?.Tag as Guid?);
-        UiInteraction.ShowDialog(form, this);
-    }
-
     private async Task RestoreDefaultNetworkAsync()
     {
         var entry = _catalog.Entries.FirstOrDefault(_catalog.IsDefault) ?? await _catalog.RestoreDefaultAsync();
         await OpenNetworkAsync(entry);
         _tabs.SelectedTab = _running[entry.Id].Tab;
-        _restoreDefaultButton.Visible = false;
         _feedback.Text = "Đã mở mạng mặc định.";
     }
 
@@ -461,7 +450,6 @@ internal sealed partial class NetworkWorkspace : DpiForm
             _feedback.Text = _running.Count == 0 ? NoNetworkMessage : "";
         foreach (var entry in _catalog.Entries)
             if (_running.TryGetValue(entry.Id, out var item)) item.Tab.Text = entry.Name;
-        _restoreDefaultButton.Visible = _catalog.CanRestoreDefaultNetwork && !_catalog.Entries.Any(_catalog.IsDefault);
         _manageNetworksButton.Visible = _running.Count == 0;
         return Task.CompletedTask;
     }
@@ -471,8 +459,7 @@ internal sealed partial class NetworkWorkspace : DpiForm
     private void NetworkDetails(NetworkEntry entry, Form owner)
     {
         if (!_running.TryGetValue(entry.Id, out var item)) return;
-        using var dialog = ActivatorUtilities.CreateInstance<NetworkForm>(item.Network.Services);
-        dialog.ShowDialog(owner);
+        item.View.ShowNetworkDetails(owner);
     }
 
     private async Task RemoveNetworkAsync(NetworkEntry entry)

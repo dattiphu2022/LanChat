@@ -4,6 +4,12 @@ namespace LanChat.WinForms.Forms;
 
 public sealed class SettingsForm : DpiForm
 {
+    private readonly IconTabControl _tabs = new(UiIcon.Settings, UiIcon.Download) { Dock = DockStyle.Fill };
+    private readonly TabPage _general;
+    private readonly Button _apply = Theme.Button("Lưu", UiIcon.Save);
+    private readonly Button _cancel = Theme.Secondary("Hủy", UiIcon.Close);
+    private UpdateSettingsPage? _updates;
+
     private readonly PromptTextBox _name = new() { Dock = DockStyle.Top, MaxLength = 100, AccessibleName = "Tên",
         PlaceholderText = "Tên hiển thị trong LanChat" };
     private readonly PromptTextBox _department = new() { Dock = DockStyle.Top, MaxLength = 200, AccessibleName = "Đơn vị",
@@ -15,7 +21,7 @@ public sealed class SettingsForm : DpiForm
         Dock = DockStyle.Fill, AutoSize = true, Text = "Chạy với quyền quản trị viên (yêu cầu UAC)"
     };
 
-    public SettingsForm(string name, string? department, bool startup, Func<string, string, bool, Task> save, Action? configureUpdates = null,
+    public SettingsForm(string name, string? department, bool startup, Func<string, string, bool, Task> save,
         UiPreferences? preferences = null, Func<UiPreferences, Task>? savePreferences = null,
         bool runAsAdministrator = false, Action<bool>? saveRunAsAdministrator = null)
     {
@@ -26,7 +32,10 @@ public sealed class SettingsForm : DpiForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        AutoScroll = true;
+        _general = _tabs.CreatePage("Chung", UiIcon.Settings);
+        _tabs.TabPages.Add(_general);
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        _general.Controls.Add(scroll);
         _name.Text = name;
         _department.Text = department ?? "";
         _startup.Checked = startup;
@@ -89,25 +98,21 @@ public sealed class SettingsForm : DpiForm
         layout.Controls.Add(feedback, 0, 7);
         var buttons = Theme.Toolbar();
         buttons.FlowDirection = FlowDirection.RightToLeft;
-        var apply = Theme.Button("Lưu", UiIcon.Save);
-        var cancel = Theme.Secondary("Hủy", UiIcon.Close); cancel.DialogResult = DialogResult.Cancel;
-        buttons.Controls.Add(apply); buttons.Controls.Add(cancel);
-        if (configureUpdates is not null)
-        {
-            var updates = Theme.Secondary("Cài đặt cập nhật…", UiIcon.Settings);
-            updates.Click += (_, _) => configureUpdates(); buttons.Controls.Add(updates);
-        }
-        layout.Controls.Add(buttons, 0, 8); Controls.Add(layout);
-        AcceptButton = apply; CancelButton = cancel;
+        _cancel.DialogResult = DialogResult.Cancel;
+        buttons.Controls.Add(_apply); buttons.Controls.Add(_cancel);
+        layout.Controls.Add(buttons, 0, 8); scroll.Controls.Add(layout); Controls.Add(_tabs);
+        AcceptButton = _apply; CancelButton = _cancel;
         var saving = false;
         FormClosing += (_, e) =>
         {
             if (saving) { e.Cancel = true; feedback.Text = "Đang lưu cài đặt. Vui lòng chờ hoàn tất."; }
-            else if (DialogResult != DialogResult.OK && (_name.Text != name || _department.Text != (department ?? "") || _startup.Checked != startup || _runAsAdministrator.Checked != runAsAdministrator || preferences is not null && Appearance() != initialPreferences) &&
+            else if (_updates?.FinishOperationBeforeClosing() == false) e.Cancel = true;
+            else if ((_updates?.HasUnsavedChanges == true || _name.Text != name || _department.Text != (department ?? "") ||
+                _startup.Checked != startup || _runAsAdministrator.Checked != runAsAdministrator || preferences is not null && Appearance() != initialPreferences) &&
                 !UiInteraction.Discard(this, "Bỏ các thay đổi cài đặt chưa lưu?")) e.Cancel = true;
         };
-        Shown += (_, _) => { _name.Focus(); _name.SelectAll(); };
-        apply.Click += async (_, _) =>
+        Shown += (_, _) => { if (_tabs.SelectedTab == _general) { _name.Focus(); _name.SelectAll(); } };
+        _apply.Click += async (_, _) =>
         {
             if (saving) return;
             var value = _name.Text.Trim();
@@ -119,11 +124,33 @@ public sealed class SettingsForm : DpiForm
                 await save(value, _department.Text.Trim(), _startup.Checked);
                 if (preferences is not null && savePreferences is not null) await savePreferences(Appearance());
                 saveRunAsAdministrator?.Invoke(_runAsAdministrator.Checked);
+                name = _name.Text; department = _department.Text; startup = _startup.Checked;
+                runAsAdministrator = _runAsAdministrator.Checked; initialPreferences = Appearance();
+                feedback.Text = "";
                 saving = false;
                 DialogResult = DialogResult.OK;
             }
             catch (Exception ex) { feedback.Text = UiText.HideIpAddresses(ex.Message); }
             finally { saving = false; if (!IsDisposed) { appearance.Enabled = true; _name.Enabled = _department.Enabled = _startup.Enabled = _runAsAdministrator.Enabled = buttons.Enabled = true; } }
         };
+    }
+
+    internal void AddUpdates(UpdateCoordinator updates, UpdateNetworkChoice[] networks, Guid? selectedNetwork, bool openUpdates)
+    {
+        _updates = new UpdateSettingsPage(updates, networks, selectedNetwork);
+        var page = _tabs.CreatePage("Cập nhật", UiIcon.Download);
+        page.Controls.Add(_updates);
+        _tabs.TabPages.Add(page);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MinimumSize = new Size(450, 360);
+        ClientSize = new Size(640, 650);
+        _updates.InstallRequested += () => DialogResult = DialogResult.Yes;
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            var general = _tabs.SelectedTab == _general;
+            AcceptButton = general ? _apply : null;
+            CancelButton = general ? _cancel : _updates.CloseButton;
+        };
+        if (openUpdates) _tabs.SelectedTab = page;
     }
 }

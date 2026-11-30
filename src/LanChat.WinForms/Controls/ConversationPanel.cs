@@ -10,7 +10,8 @@ internal sealed class ConversationPanel : UserControl
     private readonly SearchResultListBox _results = new() { Dock = DockStyle.Fill, AccessibleName = "Kết quả trong hội thoại hiện tại",
         Describe = item => item is SearchRow row ? ($"Hội thoại hiện tại · {new DateTime(row.Item.CreatedAtTicks, DateTimeKind.Utc).ToLocalTime():dd/MM HH:mm}", row.Item.Text) : ("",item.ToString() ?? "") };
     private readonly Button _stopSearch = Theme.Secondary("Dừng", UiIcon.Stop);
-    public event Action? GlobalSearchRequested;
+    public event Action<string>? GlobalSearchRequested;
+    internal event Action<Guid>? TransferRequested;
     private readonly Button _find = Theme.Button("Tìm", UiIcon.Search);
     private readonly Label _searchStatus = Theme.Label("");
     private readonly ListBox _images = List("Ảnh");
@@ -51,15 +52,16 @@ internal sealed class ConversationPanel : UserControl
         close.Click += (_, _) => CloseRequested?.Invoke(); header.Controls.Add(close, 1, 0);
         root.Controls.Add(header, 0, 0); root.Controls.Add(_tabs, 0, 1); Controls.Add(root);
 
-        var searchLayout = Theme.Stack(4); searchLayout.Padding = new Padding(5);
+        var searchLayout = Theme.Stack(5); searchLayout.Padding = new Padding(5);
         searchLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); searchLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        searchLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         searchLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         searchLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var searchActions = Theme.Toolbar();
-        var globalSearch = Theme.Secondary("Toàn bộ lịch sử…", UiIcon.Search);
-        globalSearch.Click += (_, _) => GlobalSearchRequested?.Invoke();
+        var globalSearch = Theme.Secondary("Tìm trong toàn bộ lịch sử…", UiIcon.Search);
+        globalSearch.Click += (_, _) => GlobalSearchRequested?.Invoke(_search.Text.Trim());
         _stopSearch.Enabled = false; _stopSearch.Click += (_, _) => { SearchChanged?.Invoke(); _searchStatus.Text = "Đã dừng tìm kiếm."; };
-        searchActions.Controls.AddRange([_find, _stopSearch, globalSearch]);
+        searchActions.Controls.AddRange([_find, _stopSearch]);
         UiInteraction.Wrap(_searchStatus, searchLayout);
         _search.AccessibleName = "Tìm tin nhắn trong hội thoại";
         _search.TextChanged += (_, _) =>
@@ -71,8 +73,9 @@ internal sealed class ConversationPanel : UserControl
         _find.Enabled = false;
         _find.Click += (_, _) => Search();
         _search.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Search(); } };
-        searchLayout.Controls.Add(_search, 0, 0); searchLayout.Controls.Add(searchActions, 0, 1); searchLayout.Controls.Add(_results, 0, 2);
-        searchLayout.Controls.Add(_searchStatus, 0, 3);
+        searchLayout.Controls.Add(_search, 0, 0); searchLayout.Controls.Add(searchActions, 0, 1);
+        searchLayout.Controls.Add(globalSearch, 0, 2); searchLayout.Controls.Add(_results, 0, 3);
+        searchLayout.Controls.Add(_searchStatus, 0, 4);
         _searchTab.Controls.Add(searchLayout);
         var photos = _tabs.CreatePage("Ảnh", UiIcon.Photo); photos.Controls.Add(AttachmentList(_images));
         var files = _tabs.CreatePage("Tệp", UiIcon.File); files.Controls.Add(AttachmentList(_files));
@@ -90,12 +93,14 @@ internal sealed class ConversationPanel : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var location = Theme.Label("", 8); location.AutoSize = false; location.AutoEllipsis = true; location.Height = 24; location.ForeColor = Theme.Muted;
         var buttons = Theme.Toolbar(); var open = Theme.Secondary("Mở", UiIcon.Open); var save = Theme.Secondary("Lưu về máy", UiIcon.Save);
-        var more = Theme.Icon(UiIcon.More, "Lưu các đính kèm của tin nhắn");
+        var more = Theme.Icon(UiIcon.More, "Tùy chọn tệp đính kèm");
         var menu = new ThemeMenuStrip();
         var all = menu.Items.Add("Lưu tất cả đính kèm của tin…", UiIcons.ForMenu(UiIcon.Save));
+        var transfer = menu.Items.Add("Xem tiến độ truyền", UiIcons.ForMenu(UiIcon.File));
         void Command(AttachmentCommand command) { if (list.SelectedItem is FileRow row) AttachmentCommandRequested?.Invoke(row.Item, command); }
         open.Click += (_, _) => Command(AttachmentCommand.Open); save.Click += (_, _) => Command(AttachmentCommand.Save);
         more.Click += (_, _) => menu.Show(more, new Point(0, more.Height)); all.Click += (_, _) => Command(AttachmentCommand.SaveMessage);
+        transfer.Click += (_, _) => { if (list.SelectedItem is FileRow row) TransferRequested?.Invoke(row.Item.Id); };
         var generation = 0; Guid? watched = null;
         layout.Disposed += (_, _) => { if (watched is Guid id) _attachmentActions?.Unwatch(id); };
         async void Update()
@@ -108,7 +113,8 @@ internal sealed class ConversationPanel : UserControl
                 if (watched is Guid previous) _attachmentActions?.Unwatch(previous);
                 watched = file?.Id; if (watched is Guid next) _attachmentActions?.Watch(next);
             }
-            open.Enabled = save.Enabled = more.Enabled = file is not null && _attachmentActions?.IsBusy(file.Id) != true;
+            open.Enabled = save.Enabled = all.Enabled = file is not null && _attachmentActions?.IsBusy(file.Id) != true;
+            more.Enabled = file is not null;
             location.Text = "";
             if (file is null || _attachmentActions is null || IsDisposed) return;
             if (!open.Enabled) { location.Text = _attachmentActions.State(file.Id); return; }

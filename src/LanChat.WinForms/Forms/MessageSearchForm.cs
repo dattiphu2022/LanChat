@@ -15,10 +15,10 @@ public sealed class MessageSearchForm : DpiForm
     public Guid? SelectedConversation { get; private set; }
     public Guid? SelectedMessage { get; private set; }
 
-    public MessageSearchForm(IDistributedStore store, IReadOnlyList<ConversationSummary> conversations)
-        : this((query, ct) => store.SearchMessagesAsync(query, ct: ct), conversations) { }
+    public MessageSearchForm(IDistributedStore store, IReadOnlyList<ConversationSummary> conversations, string initialQuery = "")
+        : this((query, ct) => store.SearchMessagesAsync(query, ct: ct), conversations, initialQuery) { }
 
-    internal MessageSearchForm(Func<string, CancellationToken, Task<SearchResult[]>> find, IReadOnlyList<ConversationSummary> conversations)
+    internal MessageSearchForm(Func<string, CancellationToken, Task<SearchResult[]>> find, IReadOnlyList<ConversationSummary> conversations, string initialQuery = "")
     {
         Icon = AppIcon.Value;
         Text = "Tìm nội dung · Toàn bộ lịch sử được phép truy cập"; ClientSize = new Size(760, 500); MinimumSize = new Size(440, 320);
@@ -51,7 +51,7 @@ public sealed class MessageSearchForm : DpiForm
             button.Enabled = search.Text.Trim().Length > 0;
             status.Text = "Nhấn Enter hoặc bấm Tìm kiếm để tìm nội dung mới.";
         };
-        button.Click += async (_, _) =>
+        async Task SearchAsync()
         {
             var query = search.Text.Trim();
             if (!button.Enabled || query.Length == 0) return;
@@ -79,12 +79,18 @@ public sealed class MessageSearchForm : DpiForm
                 if (ReferenceEquals(_searchCancellation, cancellation)) { _searchCancellation = null; if (!IsDisposed) cancelSearch.Enabled = false; }
                 if (!IsDisposed && request == _request) button.Enabled = search.Text.Trim().Length > 0;
             }
-        };
+        }
+        button.Click += async (_, _) => await SearchAsync();
         var buttons = Theme.Toolbar(); buttons.FlowDirection = FlowDirection.RightToLeft;
         buttons.Controls.Add(button); buttons.Controls.Add(cancelSearch); buttons.Controls.Add(open); buttons.Controls.Add(UiInteraction.CloseButton(this));
         layout.Controls.Add(search, 0, 0); layout.Controls.Add(results, 0, 1); layout.Controls.Add(status, 0, 2); layout.Controls.Add(buttons, 0, 3);
         Controls.Add(layout); AcceptButton = button;
-        Shown += (_, _) => search.Focus();
+        Shown += async (_, _) =>
+        {
+            search.Text = initialQuery;
+            search.Focus();
+            if (button.Enabled) await SearchAsync();
+        };
         void Stop()
         {
             if (_stopped) return;

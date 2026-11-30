@@ -1,4 +1,6 @@
-# LanChat v1.2.13 — Chat nội bộ cho Windows
+# LanChat v1.2.14 — Chat nội bộ cho Windows
+
+v1.2.14 gom cập nhật vào **Cài đặt → Cập nhật**, đưa **Giới thiệu** và **Hướng dẫn bắt đầu** lên thanh công cụ, và thêm lối tắt giữa tìm kiếm, tệp đính kèm, tin nhắn và chẩn đoán mạng.
 
 v1.2.13 giảm tải khi quét LAN, đồng bộ và tải tệp nền ở chế độ tiết kiệm tài nguyên, chia lịch sử nhóm thành các lô nhỏ hơn khi đồng bộ lại, cập nhật biểu tượng và GIF gợi ý, đồng thời bổ sung thông báo giấy phép thư viện trong mục **Giới thiệu**.
 
@@ -25,7 +27,7 @@ LanChat hỗ trợ chat riêng, chat nhóm và truyền ảnh, tệp, thư mục
 3. Mở **Mạng chat → Thêm mã** nếu đã có mã. Chọn **Tạo mạng** nếu bạn muốn bắt đầu mạng mới. Để mời máy khác, mở **Chi tiết → Hiện mã mời tham gia** và gửi mã cho người được phép tham gia.
 4. Chọn người dùng trong **Danh bạ** hoặc bấm **Quét tất cả** để tìm lại máy. Dùng các tab để đổi mạng.
 
-Mở **Giới thiệu → Hướng dẫn sử dụng** để đọc hướng dẫn ngay trong ứng dụng, kể cả khi đang ngoại tuyến. Tài liệu này cũng có trên GitHub. [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md)
+Mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc hướng dẫn ngay trong ứng dụng, kể cả khi đang ngoại tuyến. Tài liệu này cũng có trên GitHub. [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md)
 
 ## Nhắn tin, gửi ảnh và tệp
 
@@ -66,7 +68,7 @@ Bản phát hành nội bộ tự tham gia mạng mặc định được nhúng 
 
 ## Nâng cấp
 
-Mở **Cài đặt → Cài đặt cập nhật** hoặc **Giới thiệu → Cài đặt cập nhật** để chọn nguồn dùng chung cho ứng dụng:
+Mở **Cài đặt → Cập nhật** để xem phiên bản, kiểm tra bản mới và chọn nguồn dùng chung cho ứng dụng.
 
 - **Online — GitHub**: mặc định; tự kiểm tra tối đa một lần mỗi 24 giờ, hoặc bấm kiểm tra thủ công.
 - **Máy trong LAN**: chọn mạng đang kết nối và máy theo **Tên · Đơn vị · Tên máy**. Phần nâng cao cho nhập IPv4 và cổng TCP thực tế. LanChat xác minh định danh và khóa thiết bị trước khi lưu; tên hiển thị không phải khóa nhận diện. LAN kiểm tra khi khởi động, khi áp dụng cấu hình và khi bấm kiểm tra. Nếu nguồn lỗi, giữ lựa chọn và cho thử lại, không chuyển sang GitHub.
@@ -76,7 +78,7 @@ Mở **Cài đặt → Cài đặt cập nhật** hoặc **Giới thiệu → C�
 
 Máy nhận và máy nguồn phải cùng mạng chat và đều hỗ trợ cập nhật LAN. Với máy v1.2.6 trở về trước, cài phiên bản hỗ trợ tính năng này bằng EXE hoặc GitHub trước. Manifest LAN được ký bằng khóa thiết bị đã ghim, xác nhận đúng máy bạn chọn; SHA-256 kiểm tra tính nguyên vẹn, không chứng nhận gói đến từ GitHub. Bộ cài đã tải và xác minh vẫn cài được khi nguồn ngoại tuyến.
 
-Khi có phiên bản mới, dùng nút **Tải và Cài đặt** ở cuối thanh trên cùng. Trong lúc tải, tiêu đề cửa sổ hiển thị tiến độ và thanh trên cùng có nút **Hủy tải**. Bạn cũng có thể mở **Thêm → Giới thiệu và cập nhật…** để kiểm tra thủ công. LanChat xác minh lại bộ cài và nhắc xử lý bản nháp trước khi thoát để cài. Có thể cài thủ công EXE từ GitHub Releases bằng cùng tài khoản Windows sau khi dùng **Thoát LanChat** ở khay hệ thống.
+Khi có phiên bản mới, nút **Có bản cập nhật** trên thanh công cụ mở thẳng tab **Cập nhật**. Tại đây bạn có thể xem tiến độ, hủy tải, tải lại hoặc chọn **Cài đặt ngay** khi bộ cài sẵn sàng. LanChat xác minh lại bộ cài và nhắc xử lý bản nháp trước khi thoát để cài. Có thể cài thủ công EXE từ GitHub Releases bằng cùng tài khoản Windows sau khi dùng **Thoát LanChat** ở khay hệ thống.
 
 Khi nâng từ giao thức cũ lên **giao thức v4** lần đầu, migration xóa lịch sử tin nhắn cũ, chỉ mục tìm kiếm và các tin đang chờ gửi. Sao lưu khi LanChat đã thoát nếu cần lưu dữ liệu cũ để tra cứu. Bảo vệ bản sao vì có thể chứa dữ liệu dạng rõ.
 

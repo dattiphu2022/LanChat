@@ -44,6 +44,11 @@ public sealed partial class MainForm : DpiForm
     private int _pendingMessageCount, _onlineCount;
     private (string Connection, int Online, int Pending, bool HasIssue)? _shownStatus;
     private readonly ToolStripDropDownButton _connectionActions = new("Kết nối") { AccessibleName = "Hành động kết nối mạng hiện tại" };
+    private readonly ToolStripMenuItem _scanMenu = new("Quét mạng hiện tại", UiIcons.ForMenu(UiIcon.Scan));
+    private readonly ToolStripButton _scanDiagnostics = new("Xem chẩn đoán", UiIcons.ForMenu(UiIcon.Diagnostics))
+        { Visible = false, Overflow = ToolStripItemOverflow.Never };
+    private string _scanResult = "";
+    private event Action<bool, string, bool>? ScanChanged;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _refresh = new(1, 1);
@@ -101,6 +106,7 @@ public sealed partial class MainForm : DpiForm
     internal bool HasDialogOperation => _openingDialogs.Count > 0;
     internal event Action? DialogOperationCompleted;
     internal event Action? ManageNetworksRequested;
+    internal event Func<bool>? ActivateNetworkRequested;
     internal event Action? UnreadCountChanged;
     private readonly NavigationItemControl _messageNav = new() { Caption = "Tin nhắn", Icon = UiIcon.Chat, Active = true };
     private readonly NavigationItemControl _usersNav = new() { Caption = "Danh bạ", Icon = UiIcon.Contacts };
@@ -171,14 +177,15 @@ public sealed partial class MainForm : DpiForm
         _chatArea.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
         _chatArea.Controls.Add(_chat, 0, 0); _chatArea.Controls.Add(_info, 1, 0);
         workspace.Controls.Add(_chatArea, 2, 0);
-        var status = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = false };
+        var status = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = false, TabStop = true };
         status.ShowItemToolTips = true;
-        _connectionActions.DropDownItems.Add("Quét lại mạng hiện tại", UiIcons.ForMenu(UiIcon.Scan), async (_, _) => await ScanAsync(_scanNav));
+        _scanMenu.Click += async (_, _) => await ScanAsync();
+        _connectionActions.DropDownItems.Add(_scanMenu);
         _connectionActions.DropDownItems.Add("Kiểm tra mạng…", UiIcons.ForMenu(UiIcon.Network), (_, _) =>
-        { using var form = ActivatorUtilities.CreateInstance<NetworkForm>(_services); UiInteraction.ShowDialog(form, this); });
-        _connectionActions.DropDownItems.Add("Xem chẩn đoán…", UiIcons.ForMenu(UiIcon.Diagnostics), (_, _) =>
-        { using var form = ActivatorUtilities.CreateInstance<ClusterDiagnosticsForm>(_services); UiInteraction.ShowDialog(form, this); });
-        status.Items.AddRange([_status, _connectionActions, _scanState]);
+            ShowNetworkDetails(this, showConnection: true));
+        _connectionActions.DropDownItems.Add("Xem chẩn đoán…", UiIcons.ForMenu(UiIcon.Diagnostics), (_, _) => ShowDiagnostics(this));
+        _scanDiagnostics.Click += (_, _) => ShowDiagnostics(this);
+        status.Items.AddRange([_status, _connectionActions, _scanDiagnostics, _scanState]);
         root.Controls.Add(status, 0, 1); Controls.Add(root);
 
         _messageNav.Selected += (_, _) => ShowPeople(false);
@@ -192,12 +199,12 @@ public sealed partial class MainForm : DpiForm
                 await SelectConversationAsync(id);
             }
         }));
-        files.Selected += async (_, _) => await RunUiAsync(() => RunDialogAsync("files", OpenFilesAsync));
-        scan.Selected += async (_, _) => await ScanAsync(scan);
+        files.Selected += async (_, _) => await RunUiAsync(() => RunDialogAsync("files", () => OpenFilesAsync()));
+        scan.Selected += async (_, _) => await ScanAsync();
         _networkNav.Selected += (_, _) =>
         {
             if (ManageNetworksRequested is not null) { ManageNetworksRequested(); return; }
-            using var form = ActivatorUtilities.CreateInstance<NetworkForm>(services); UiInteraction.ShowDialog(form, this);
+            ShowNetworkDetails(this);
         };
         _userSearch.TextChanged += (_, _) => BindPeople();
         _conversations.SearchChanged += (_, _) => BindConversations();
@@ -239,7 +246,8 @@ public sealed partial class MainForm : DpiForm
         _info.AttachmentCommandRequested += async (file, command) => await RunUiAsync(() => AttachmentCommandAsync(file, command), userOperation: true);
         _info.SearchRequested += async query => await RunUiAsync(() => SearchInPanelAsync(query));
         _info.SearchChanged += CancelPanelSearch;
-        _info.GlobalSearchRequested += async () => await RunUiAsync(() => RunDialogAsync("search", SearchMessagesAsync));
+        _info.GlobalSearchRequested += async query => await RunUiAsync(() => RunDialogAsync("search", () => SearchMessagesAsync(query)));
+        _info.TransferRequested += async id => await RunUiAsync(() => RunDialogAsync("files", () => OpenFilesAsync(id)));
         _info.ResultSelected += async result => await RunUiAsync(() => JumpAsync(result));
         _info.MemberSaveRequested += async changes => await RunUiAsync(() => SavePanelMembersAsync(changes), userOperation: true);
         _chatArea.SizeChanged += (_, _) => QueueWorkspaceLayout();
@@ -642,7 +650,7 @@ public sealed partial class MainForm : DpiForm
             _status.ToolTipText = issue is not null ? "Có vấn đề khi kết nối. Chọn Kết nối để quét lại hoặc kiểm tra mạng." :
                 "Kết nối phản ánh các máy trực tuyến; khả năng chat không phụ thuộc máy điều phối.";
         }
-        _connectionActions.ToolTipText = _scanState.Text.Length > 0 ? _scanState.Text : "Quét lại mạng hiện tại, kiểm tra mạng hoặc xem chẩn đoán.";
+        _connectionActions.ToolTipText = _scanState.Text.Length > 0 ? _scanState.Text : "Quét mạng hiện tại, kiểm tra mạng hoặc xem chẩn đoán.";
     }
 
     private void BindConversations()
@@ -925,67 +933,103 @@ public sealed partial class MainForm : DpiForm
     private bool IsCurrentHistory(Guid conversation, long request) =>
         !IsDisposed && conversation == _activeConversation && request == _historyRequest && (_isSelectedNetwork?.Invoke() ?? true);
 
-    private async Task JumpToMessageAsync(Guid conversation, Guid message, bool useLoadedHistory = false)
+    private async Task<bool> JumpToMessageAsync(Guid conversation, Guid message, bool useLoadedHistory = false)
     {
-        if (_activeConversation != conversation) return;
+        if (_activeConversation != conversation) return false;
         var request = ++_historyRequest;
         var ct = _lifetime.Token;
         await _refresh.WaitAsync(ct);
         try
         {
-            if (!IsCurrentHistory(conversation, request)) return;
+            if (!IsCurrentHistory(conversation, request)) return false;
             if (useLoadedHistory && _boundConversation == conversation && _visibleMessages.Any(m => m.Id == message))
             {
                 var latest = await Task.Run(() => Distributed.GetMessageDetailsBatchAsync([message], ct), ct);
-                if (!IsCurrentHistory(conversation, request) || !latest.Any(d => CanJump(d.Message))) return;
+                if (!IsCurrentHistory(conversation, request) || !latest.Any(d => CanJump(d.Message))) return false;
                 if (IsCompactChat) SetPanel(false);
                 if (_chat.FocusMessage(message))
                 {
                     _jumpedInLatest = !_searchAnchor.HasValue;
                     _chat.SetHistoryAvailable(false, returnToLatest: true);
-                    return;
+                    return true;
                 }
             }
 
             var data = await ReadHistoryAsync(conversation, message, [], ct);
-            if (!IsCurrentHistory(conversation, request)) return;
-            if (!data.Messages.Any(CanJump)) return;
+            if (!IsCurrentHistory(conversation, request) || !data.Messages.Any(CanJump)) return false;
             await _chat.PrepareHistoryAsync(data.Messages.Length, ct, () => IsCurrentHistory(conversation, request));
-            if (!IsCurrentHistory(conversation, request)) return;
+            if (!IsCurrentHistory(conversation, request)) return false;
 
             if (IsCompactChat) SetPanel(false);
             _searchAnchor = message;
             _jumpedInLatest = false;
             BindHistory(conversation, message, _olderMessages, data);
-            _chat.FocusMessage(message);
+            return _chat.FocusMessage(message);
         }
         finally { _refresh.Release(); }
 
         bool CanJump(Message target) => target.Id == message && target.ConversationId == conversation && !target.IsRecalled && !target.IsDeletedLocal;
     }
 
-    private async Task ScanAsync(NavigationItemControl button)
+    internal void ShowNetworkDetails(Control owner, bool showConnection = false)
+    {
+        using var form = ActivatorUtilities.CreateInstance<NetworkForm>(_services);
+        form.ScanRequested += ScanAsync;
+        form.ShowScanState(_scanCancellation is not null, _scanResult, _scanDiagnostics.Available);
+        if (showConnection) form.ShowConnection();
+        ScanChanged += form.ShowScanState;
+        try { UiInteraction.ShowDialog(form, owner); }
+        finally { ScanChanged -= form.ShowScanState; }
+    }
+
+    private void ShowDiagnostics(Control owner)
+    {
+        using var form = ActivatorUtilities.CreateInstance<ClusterDiagnosticsForm>(_services);
+        UiInteraction.ShowDialog(form, owner);
+    }
+
+    private async Task ScanAsync()
     {
         if (_scanCancellation is not null) { _scanCancellation.Cancel(); return; }
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _scanCancellation = cancellation; button.Caption = "Dừng quét"; button.Icon = UiIcon.Stop;
+        _scanCancellation = cancellation;
+        var diagnose = false;
+        Publish("Đang quét mạng…");
         try
         {
             var progress = new Progress<LanScanProgress>(p =>
             {
                 if (!IsDisposed && _scanCancellation == cancellation)
-                    _scanState.Text = p.CheckingUdp ? "Đang tìm máy qua UDP…" : $"Đã kiểm tra {p.Checked:N0} địa chỉ · tìm thấy {p.Discovered} máy";
+                    Publish(p.CheckingUdp ? "Đang tìm máy qua UDP…" : $"Đã kiểm tra {p.Checked:N0} địa chỉ · tìm thấy {p.Discovered} máy");
             });
             var peers = await _scanner.ScanAsync(cancellation.Token, progress);
-            if (!IsDisposed) { _scanState.Text = peers.Count == 0 ? "Chưa tìm thấy máy" : $"Tìm thấy {peers.Count} máy"; await RefreshAsync(); }
+            if (!IsDisposed)
+            {
+                diagnose = peers.Count == 0;
+                Publish(diagnose ? "Chưa tìm thấy máy" : $"Tìm thấy {peers.Count} máy");
+                await RefreshAsync();
+            }
         }
-        catch (OperationCanceledException) { if (!IsDisposed) _scanState.Text = "Đã dừng quét"; }
-        catch (Exception ex) { if (!IsDisposed) _scanState.Text = "Quét mạng: " + UiText.HideIpAddresses(ex.Message); }
+        catch (OperationCanceledException) { diagnose = false; Publish("Đã dừng quét"); }
+        catch (Exception ex) { diagnose = true; Publish("Quét mạng: " + UiText.HideIpAddresses(ex.Message)); }
         finally
         {
             _scanCancellation = null;
             cancellation.Dispose();
-            if (!IsDisposed) { button.Caption = "Quét lại"; button.Icon = UiIcon.Scan; }
+            Publish(_scanResult);
+        }
+
+        void Publish(string result)
+        {
+            if (IsDisposed || Disposing) return;
+            var scanning = _scanCancellation is not null;
+            _scanState.Text = _scanResult = result;
+            _connectionActions.ToolTipText = result;
+            _scanNav.Caption = scanning ? "Dừng quét" : "Quét lại";
+            _scanNav.Icon = scanning ? UiIcon.Stop : UiIcon.Scan;
+            _scanMenu.Text = scanning ? "Dừng quét mạng hiện tại" : "Quét mạng hiện tại";
+            _scanDiagnostics.Available = !scanning && diagnose;
+            ScanChanged?.Invoke(scanning, result, _scanDiagnostics.Available);
         }
     }
 }
