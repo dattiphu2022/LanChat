@@ -1,12 +1,12 @@
 # LanChat · Chat nội bộ cho Windows
 
-**Phiên bản 1.2.14** · Windows 10/11 x64 · .NET Framework 4.8
+**Phiên bản 1.2.15** · Windows 10/11 x64 · .NET Framework 4.8
 
 Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các máy Windows trên mạng LAN. Tin nhắn và tệp được mã hóa đầu cuối. Dữ liệu được lưu trong SQLite trên từng máy.
 
 [Tải bộ cài](https://github.com/dattiphu2022/LanChat/releases/latest) · [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md) · [Đóng gói Windows](installer/README.md)
 
-## Giao diện LanChat 1.2.14
+## Giao diện LanChat
 
 ![Danh sách hội thoại, lịch sử trò chuyện và thanh công cụ soạn tin của LanChat](docs/screenshots/chat.png)
 
@@ -15,6 +15,7 @@ Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các 
 | Tìm một người | Nhấn **Ctrl+F** hoặc **Ctrl+K**, nhập tên rồi nhấn **Enter** để mở kết quả đầu tiên. |
 | Tìm lại một tin | Bấm **Tìm tin** trong hội thoại. Dùng **Tìm trong toàn bộ lịch sử…** để mở rộng phạm vi. |
 | Gửi ảnh chụp màn hình | Mở nút **+** khi thanh soạn đang thu gọn, rồi chọn chụp vùng **ẩn LanChat** hoặc **có LanChat**. |
+| Tìm tệp đính kèm trên máy | Bấm **Mở thư mục** giữa **Mở** và **Lưu về máy**. |
 | Theo dõi tệp đang truyền | Bấm **Tệp** trên thanh công cụ. Từ Trung tâm tệp có thể quay về đúng tin nhắn gốc. |
 | Kiểm tra bản mới | Mở **Cài đặt → Cập nhật** hoặc bấm **Có bản cập nhật** khi nút xuất hiện. |
 
@@ -36,7 +37,8 @@ Mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc
 - Dùng **Dán ảnh**, chụp vùng màn hình hoặc kéo tệp vào ô soạn tin. Chọn chế độ chụp **ẩn LanChat** hoặc **có LanChat**, rồi kéo để khoanh vùng. Nhấn **Esc** để hủy.
 - Nội dung nhập cùng ảnh là chú thích chung cho lần gửi. Bấm ảnh để mở khung xem lớn. Dùng **Trước/Sau** hoặc phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và **Esc** để đóng.
 - Bấm **Thêm thư mục** cạnh ô soạn để chọn thư mục từ Windows. Mỗi thư mục có thể chứa tối đa 10.000 mục và 20 GB dữ liệu. Khi gửi hoặc nhận tin, ảnh, tệp và toàn bộ nội dung thư mục tự tải về nền và được kiểm tra SHA-256. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy.
-- Bấm **Lưu về máy** cạnh đính kèm để chọn nơi lưu bản đang làm việc, gồm các chỉnh sửa cục bộ. **Mở** dùng đúng vị trí đã lưu, kể cả sau khi khởi động lại. Menu tin nhắn có **Lưu tất cả đính kèm của tin…**; menu khung xem ảnh có **Lưu tất cả ảnh của tin…**.
+- **Mở** và **Mở thư mục** dùng vị trí đang làm việc, kể cả sau khi khởi động lại. Với tệp thực thi như `.exe`, `.cmd` hoặc `.msi`, **Mở** chỉ mở thư mục chứa tệp. Bạn tự chạy tệp trong File Explorer.
+- Bấm **Lưu về máy** cạnh đính kèm để chọn nơi lưu bản đang làm việc, gồm các chỉnh sửa cục bộ. Dùng **Lưu tất cả đính kèm của tin…** trong menu tin nhắn hoặc **Lưu tất cả ảnh của tin…** trong khung xem ảnh.
 
 Tin đã đồng bộ nghĩa là ít nhất một máy khác có bản sao. Trạng thái **Đã nhận** và **Đã đọc** dựa trên xác nhận của người tham gia. Ghim, tắt thông báo và xóa phía tôi áp dụng trên máy này.
 
@@ -100,10 +102,10 @@ dotnet run --project src/LanChat.WinForms --no-build
 
 Project khởi động trong Visual Studio là **LanChat.WinForms**. Máy build cần .NET SDK hỗ trợ C# 13 và reference assemblies .NET Framework 4.8.
 
-Để làm bộ cài công khai, chọn **LanChat.WinForms → Publish → PublicRelease**, rồi mở `installer/LanChat.Public.iss` và chọn **Build → Compile** trong Inno Setup. Tệp `LanChat-Setup-Windows-x64.exe` nằm trong `artifacts/public-release/installer`. [Hướng dẫn đóng gói và phát hành](installer/README.md)
+Để tạo bộ cài công khai có chữ ký, dùng lệnh sau trên máy đã cấu hình chứng thư LanChat. Bộ cài nằm trong `artifacts/installer/LanChat-Setup-Windows-x64.exe`. [Hướng dẫn đóng gói và phát hành](installer/README.md)
 
 ```powershell
-pwsh -NoProfile -File scripts/Publish-Windows.ps1 -PublicRelease
+pwsh -NoProfile -File scripts/Publish-Windows.ps1 -PublicRelease -DevelopmentSign
 ```
 
 Bản phát hành mở một cửa sổ. Dùng các tab để kết nối nhiều mạng từ cùng tiến trình.

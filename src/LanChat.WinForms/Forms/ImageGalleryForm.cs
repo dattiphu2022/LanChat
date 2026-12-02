@@ -71,6 +71,7 @@ internal sealed class ImageGalleryForm : DpiForm
         zoomTips.SetToolTip(zoomIn, zoomIn.AccessibleName);
         Disposed += (_, _) => zoomTips.Dispose();
         var fit = Theme.Button("Vừa khung", UiIcon.Fit); var actual = Theme.Button("100%", UiIcon.ActualSize); var external = Theme.Button("Mở", UiIcon.Open); var retry = Theme.Button("Tải lại", UiIcon.Refresh);
+        var openFolder = Theme.Button("Mở thư mục", UiIcon.Folder);
         var save = Theme.Button("Lưu về máy", UiIcon.Save);
         var more = Theme.Icon(UiIcon.More, "Lưu ảnh cùng tin nhắn");
         var menu = new ThemeMenuStrip();
@@ -81,19 +82,21 @@ internal sealed class ImageGalleryForm : DpiForm
         Disposed += (_, _) => menu.Dispose();
         _previous.MinimumSize = _next.MinimumSize = actual.MinimumSize = retry.MinimumSize = new Size(68, 36);
         _zoom.Dock = DockStyle.None; _zoom.Padding = new Padding(0, 10, 0, 0); _zoom.Width = 60;
-        buttons.Controls.AddRange([_previous, _next, zoomOut, zoomIn, fit, actual, _zoom, retry, external, save, more, UiInteraction.CloseButton(this)]);
+        buttons.Controls.AddRange([_previous, _next, zoomOut, zoomIn, fit, actual, _zoom, retry, external, openFolder, save, more, UiInteraction.CloseButton(this)]);
         layout.Controls.Add(heading, 0, 0); layout.Controls.Add(_viewport, 0, 1); layout.Controls.Add(_status, 0, 2); layout.Controls.Add(_strip, 0, 3); layout.Controls.Add(captionLayout, 0, 4); layout.Controls.Add(buttons, 0, 5); Controls.Add(layout);
         _previous.Click += async (_, _) => await ShowImageAsync(_index - 1); _next.Click += async (_, _) => await ShowImageAsync(_index + 1);
         retry.Click += async (_, _) => await ShowImageAsync(_index);
         zoomOut.Click += (_, _) => _viewport.Zoom(1 / 1.25f); zoomIn.Click += (_, _) => _viewport.Zoom(1.25f); fit.Click += (_, _) => _viewport.Fit(); actual.Click += (_, _) => _viewport.ActualSize();
         _viewport.ZoomChanged += scale => _zoom.Text = $"{scale:P0}";
-        external.Click += async (_, _) =>
+        async Task OpenSelectedAsync(bool openContainingFolder)
         {
             if (!external.Enabled) return;
-            external.Enabled = false; var selected = _items[_index].File;
-            try { await _actions.OpenAsync(this, selected, _lifetime.Token); await ShowLocationAsync(selected); }
-            finally { if (!IsDisposed) external.Enabled = true; }
-        };
+            external.Enabled = openFolder.Enabled = false; var selected = _items[_index].File;
+            try { await _actions.OpenAsync(this, selected, _lifetime.Token, openFolder: openContainingFolder); await ShowLocationAsync(selected); }
+            finally { if (!IsDisposed) external.Enabled = openFolder.Enabled = true; }
+        }
+        external.Click += async (_, _) => await OpenSelectedAsync(false);
+        openFolder.Click += async (_, _) => await OpenSelectedAsync(true);
         Shown += async (_, _) => { if (_generation == 0) await ShowImageAsync(_index); };
         void Stop()
         {

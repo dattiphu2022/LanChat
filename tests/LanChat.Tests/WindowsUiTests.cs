@@ -621,11 +621,10 @@ public sealed partial class WindowsUiTests
         using var item = new AttachmentItemControl(file, null, null);
         host.Controls.Add(item);
         item.FitWidth(105);
-        var open = Children(item).OfType<Button>().Single(c => c.Text == "Mở");
-        var save = Children(item).OfType<Button>().Single(c => c.Text == "Lưu về máy");
-        Assert.True(item.ClientRectangle.Contains(open.Bounds));
-        Assert.True(item.ClientRectangle.Contains(save.Bounds));
-        Assert.True(open.Bottom <= save.Top);
+        var open = Button(item, "Mở"); var openFolder = Button(item, "Mở thư mục"); var save = Button(item, "Lưu về máy");
+        Assert.All(new[] { open, openFolder, save }, button => Assert.True(item.ClientRectangle.Contains(button.Bounds)));
+        Assert.True(open.Bottom <= openFolder.Top);
+        Assert.True(openFolder.Bottom <= save.Top);
         return Task.CompletedTask;
     });
 
@@ -715,9 +714,13 @@ public sealed partial class WindowsUiTests
                 for (var parent = button.Parent; parent is not null; parent = parent.Parent) ancestors.Add(parent.GetType().Name + ":" + parent.RectangleToScreen(parent.ClientRectangle));
                 Assert.True(original == visible, $"Clipped {button.Text} at {dpi} (form {view.DeviceDpi}, layout {item.LayoutDpi()}): {original}, {visible} / {string.Join(" / ", ancestors)}");
             }
-            Button(item, "Mở").PerformClick(); Button(item, "Lưu về máy").PerformClick();
+            var open = Button(item, "Mở"); var openFolder = Button(item, "Mở thư mục"); var save = Button(item, "Lưu về máy");
+            Assert.True(open.Right <= openFolder.Left || open.Bottom <= openFolder.Top);
+            Assert.True(openFolder.Right <= save.Left || openFolder.Bottom <= save.Top);
+            open.PerformClick(); openFolder.PerformClick(); save.PerformClick();
         }
-        Assert.Equal(new[] { AttachmentCommand.Open, AttachmentCommand.Save, AttachmentCommand.Open, AttachmentCommand.Save }, commands);
+        var expected = new[] { AttachmentCommand.Open, AttachmentCommand.OpenFolder, AttachmentCommand.Save };
+        Assert.Equal(expected.Concat(expected), commands);
         list.Bind(conversation, [message], user, [detail]); Assert.Equal(items, Children(list).OfType<AttachmentItemControl>().ToArray());
         var captures = Environment.GetEnvironmentVariable("LANCHAT_UI_CAPTURE_DIR");
         if (!string.IsNullOrWhiteSpace(captures))
@@ -821,6 +824,44 @@ public sealed partial class WindowsUiTests
         var late = Signal(); var running = Signal();
         var disposed = new AttachmentSaveForm("Callback muộn", async (_, _) => { running.SetResult(true); await late.Task; return []; }, default);
         disposed.Show(host); await running.Task; disposed.Dispose(); late.SetResult(true); await Task.Delay(50);
+    });
+
+    [Fact]
+    public Task AttachmentOpenUsesFolderForExecutableNamesAndForExplicitFolderCommand() => OnUi(async host =>
+    {
+        await using var node = new TestNode(Guid.NewGuid(), FrameworkIO.RandomBytes(32), "A"); await node.InitializeAsync();
+        var files = (IFileTransferService)node.Host.Services.GetService(typeof(IFileTransferService))!;
+        using var actions = new AttachmentActions(files);
+        var launched = new List<string>();
+        var destination = Temp();
+        foreach (var (originalName, localName, onlyFolder) in new[]
+        {
+            ("notes.txt", "saved.txt", false),
+            ("setup.ExE", "renamed.txt", true),
+            ("commands.txt", "saved.CMD", true),
+            ("package.msi", "installer.msi", true),
+            ("shortcut.lnk", "saved.lnk", true)
+        })
+        {
+            var source = Path.Combine(node.Options.DataDirectory, originalName);
+            File.WriteAllText(source, originalName);
+            var file = await files.ImportLocalAsync(source);
+            var local = Path.Combine(destination, localName);
+            await files.SaveLocalAsync(file, local);
+
+            launched.Clear();
+            await actions.OpenAsync(host, file, default, launched.Add);
+            await actions.OpenAsync(host, file, default, launched.Add, openFolder: true);
+            Assert.Equal(new[] { onlyFolder ? destination : local, destination }, launched);
+        }
+
+        var sourceFolder = Directory.CreateDirectory(Path.Combine(destination, "Shared folder")).FullName;
+        File.WriteAllText(Path.Combine(sourceFolder, "notes.txt"), "notes");
+        var folder = await files.ImportFolderAsync(sourceFolder);
+        var localFolder = await files.PrepareOpenAsync(folder);
+        launched.Clear();
+        await actions.OpenAsync(host, folder, default, launched.Add, openFolder: true);
+        Assert.Equal(localFolder, Assert.Single(launched));
     });
 
     [Fact]

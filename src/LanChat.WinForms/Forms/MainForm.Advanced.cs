@@ -125,14 +125,15 @@ public sealed partial class MainForm
         if (ChatImageService.IsImage(file)) { await RunDialogAsync("gallery", () => OpenImageGalleryAsync(file)); return; }
         await OpenExternalAttachmentAsync(file);
     }
-    private Task OpenExternalAttachmentAsync(AttachmentDto file) => _attachmentActions.OpenAsync(this, file, _lifetime.Token
+    private Task OpenExternalAttachmentAsync(AttachmentDto file, bool openFolder = false) => _attachmentActions.OpenAsync(this, file, _lifetime.Token,
 #if DEBUG
-        , _attachmentLaunchForVerification
+        _attachmentLaunchForVerification,
 #endif
-    );
+        openFolder: openFolder);
     private Task AttachmentCommandAsync(AttachmentDto file, AttachmentCommand command) => command switch
     {
         AttachmentCommand.Open => OpenExternalAttachmentAsync(file),
+        AttachmentCommand.OpenFolder => OpenExternalAttachmentAsync(file, openFolder: true),
         AttachmentCommand.Save => _attachmentActions.SaveAsync(this, file, _lifetime.Token),
         AttachmentCommand.SaveMessageImages => SaveMessageAttachmentsAsync(file.MessageId, true),
         _ => SaveMessageAttachmentsAsync(file.MessageId)

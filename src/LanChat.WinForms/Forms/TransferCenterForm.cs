@@ -23,6 +23,7 @@ internal sealed class TransferCenterForm : DpiForm
     private readonly PromptTextBox _search = new() { Dock = DockStyle.Fill, PlaceholderText = "Tìm tên tệp hoặc hội thoại…", AccessibleName = "Tìm tệp truyền" };
     private readonly Label _status = Theme.Label("Đang tải danh sách…", 9);
     private readonly Button _open = Theme.Secondary("Mở", UiIcon.Open);
+    private readonly Button _openFolder = Theme.Secondary("Mở thư mục", UiIcon.Folder);
     private readonly Button _save = Theme.Secondary("Lưu về máy", UiIcon.Save);
     private readonly Button _retry = Theme.Button("Chuẩn bị / Thử lại", UiIcon.Refresh);
     private readonly Button _source = Theme.Secondary("Về tin nhắn gốc", UiIcon.Chat);
@@ -61,13 +62,14 @@ internal sealed class TransferCenterForm : DpiForm
         _grid.SizeChanged += (_,_) => WatchVisible(); _grid.CellDoubleClick += async (_,e) => { if(e.RowIndex>=0) await OpenAsync(); };
         _search.TextChanged += (_,_) => Filter();
         _open.Click += async (_,_) => await OpenAsync();
+        _openFolder.Click += async (_, _) => await OpenAsync(openFolder: true);
         _source.Visible = openMessage is not null;
         _source.Click += async (_, _) => await OpenSourceAsync();
         _save.Click += async (_,_) => { if (Selected is { } entry) await _actions.SaveAsync(Owner ?? this, entry.File, _networkLifetime); };
         _retry.Click += async (_,_) => { if (Selected is { } entry) await _actions.PrepareAsync(entry.File, _networkLifetime); };
         var refresh = Theme.Secondary("Làm mới",UiIcon.Refresh); refresh.Click += async (_,_) => await RefreshMetadataAsync();
         var close = UiInteraction.CloseButton(this); close.Click += (_,_) => Close();
-        var buttons = Theme.Toolbar(); buttons.Controls.AddRange([_open,_save,_retry,_source,refresh,close]);
+        var buttons = Theme.Toolbar(); buttons.Controls.AddRange([_open,_openFolder,_save,_retry,_source,refresh,close]);
         UiInteraction.Wrap(_status,root); _status.AccessibleRole = AccessibleRole.StatusBar;
         root.Controls.Add(_search,0,0); root.Controls.Add(_grid,0,1); root.Controls.Add(_status,0,2); root.Controls.Add(buttons,0,3); Controls.Add(root);
         _actions.Changed += Changed; _actions.PollIdle += PollPending;
@@ -88,11 +90,11 @@ internal sealed class TransferCenterForm : DpiForm
         _grid.RowTemplate.Height = height; foreach (DataGridViewRow row in _grid.Rows) row.Height = height;
     }
     protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); FitGridDpi(); }
-    private async Task OpenAsync()
+    private async Task OpenAsync(bool openFolder = false)
     {
         if (Selected is not { } entry) return;
-        if (_openAttachment is not null) await _openAttachment(entry.File);
-        else await _actions.OpenAsync(Owner ?? this,entry.File,_networkLifetime);
+        if (!openFolder && _openAttachment is not null) await _openAttachment(entry.File);
+        else await _actions.OpenAsync(Owner ?? this, entry.File, _networkLifetime, openFolder: openFolder);
     }
     private async Task OpenSourceAsync()
     {
@@ -227,7 +229,7 @@ internal sealed class TransferCenterForm : DpiForm
 
     private void UpdateActions()
     {
-        var selected=Selected; _open.Enabled=_save.Enabled=_retry.Enabled=selected is not null && !_actions.IsBusy(selected.File.Id);
+        var selected=Selected; _open.Enabled=_openFolder.Enabled=_save.Enabled=_retry.Enabled=selected is not null && !_actions.IsBusy(selected.File.Id);
         _source.Enabled = selected is not null && _openMessage is not null && !_openingMessage;
     }
     private static void Set(DataGridViewRow row,int column,string value) { if(!Equals(row.Cells[column].Value,value)) row.Cells[column].Value=value; }

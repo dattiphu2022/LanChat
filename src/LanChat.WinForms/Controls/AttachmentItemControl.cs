@@ -10,6 +10,7 @@ internal sealed class AttachmentItemControl : UserControl
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ToolTip _tips = new() { AutoPopDelay = 15000 };
     private readonly Button _open = CompactButton("Mở", UiIcon.Open);
+    private readonly Button _openFolder = CompactButton("Mở thư mục", UiIcon.Folder);
     private readonly Button _save = CompactButton("Lưu về máy", UiIcon.Save);
     private readonly Label _location = Theme.Label("", 8);
     private readonly IconLinkLabel? _name;
@@ -18,7 +19,7 @@ internal sealed class AttachmentItemControl : UserControl
     private int _locationRequest;
     private bool _stopped, _ready, _arranging;
     private (int Width, int Dpi) _fitSize;
-    private ButtonMetrics _openMetrics, _saveMetrics;
+    private ButtonMetrics _openMetrics, _openFolderMetrics, _saveMetrics;
     private record struct ButtonMetrics(Font Font, int IconWidth, int Padding, int Dpi, int Width);
     public event Action<AttachmentDto>? Selected;
     public event Action<AttachmentDto, AttachmentCommand>? CommandRequested;
@@ -51,8 +52,9 @@ internal sealed class AttachmentItemControl : UserControl
         _location.Text = _metadata; _location.AutoSize = false; _location.AutoEllipsis = true;
         _location.UseMnemonic = false; _location.Dock = DockStyle.None; _location.Margin = Padding.Empty; _location.ForeColor = Theme.Muted;
         _location.BackColor = Theme.Surface; _location.Visible = _image is null;
-        Controls.AddRange([_location, _open, _save]);
+        Controls.AddRange([_location, _open, _openFolder, _save]);
         _open.Click += (_, _) => CommandRequested?.Invoke(file, AttachmentCommand.Open);
+        _openFolder.Click += (_, _) => CommandRequested?.Invoke(file, AttachmentCommand.OpenFolder);
         _save.Click += (_, _) => CommandRequested?.Invoke(file, AttachmentCommand.Save);
         _tips.SetToolTip(_save, "Lưu bản đang làm việc, gồm các chỉnh sửa cục bộ");
         if (actions is not null) { actions.Watch(file.Id); actions.Changed += OnChanged; }
@@ -91,20 +93,22 @@ internal sealed class AttachmentItemControl : UserControl
                 TextRenderer.MeasureText(button.Text, font).Width + icon + padding + this.ScalePixels(8));
         return cache.Width;
     }
-    private int ButtonHeight => Math.Max(this.ScalePixels(26), Math.Max(_open.Font.Height, _save.Font.Height) + this.ScalePixels(6));
-    internal int ActionWidth => ButtonWidth(_open, ref _openMetrics) + ButtonWidth(_save, ref _saveMetrics) + this.ScalePixels(2);
+    private int ButtonHeight => Math.Max(this.ScalePixels(26),
+        Math.Max(_open.Font.Height, Math.Max(_openFolder.Font.Height, _save.Font.Height)) + this.ScalePixels(6));
+    internal int ActionWidth => ButtonWidth(_open, ref _openMetrics) + ButtonWidth(_openFolder, ref _openFolderMetrics) +
+        ButtonWidth(_save, ref _saveMetrics) + this.ScalePixels(2) * 2;
     internal int PreferredRowWidth => ActionWidth + this.ScalePixels(24) + Math.Max(this.ScalePixels(130),
         Math.Min(this.ScalePixels(260), TextRenderer.MeasureText(_file.FileName, _name?.Font ?? Font).Width + this.ScalePixels(20)));
-    private bool Stacked(int width) => width < ActionWidth + this.ScalePixels(_image is null ? 110 : 12);
-    private bool StackButtons(int width) => width < ActionWidth + this.ScalePixels(_image is null ? 16 : 12);
+    private int HorizontalInset => this.ScalePixels(_image is null ? 8 : 3);
+    private bool Stacked(int width) => width < ActionWidth + this.ScalePixels(110);
+    private bool StackButtons(int width) => width < ActionWidth + HorizontalInset * 2;
     private int NameHeight => Math.Max(this.ScalePixels(18), (_name?.Font ?? Font).Height + this.ScalePixels(1));
     private int MetadataHeight => Math.Max(this.ScalePixels(14), _location.Font.Height);
     private int PreviewHeight => this.ScalePixels(128);
     internal int HeightForWidth(int width) => _image is not null
-        ? PreviewHeight + ButtonHeight * (Stacked(width) ? 2 : 1) + this.ScalePixels(6)
+        ? PreviewHeight + ButtonHeight * (StackButtons(width) ? 3 : 1) + this.ScalePixels(6)
         : Math.Max(NameHeight + MetadataHeight + this.ScalePixels(10), ButtonHeight + this.ScalePixels(10)) +
-            (Stacked(width) ? ButtonHeight + this.ScalePixels(2) : 0) +
-            (StackButtons(width) ? ButtonHeight : 0);
+            (Stacked(width) ? ButtonHeight * (StackButtons(width) ? 3 : 1) + this.ScalePixels(2) : 0);
 
     internal void FitWidth(int width)
     {
@@ -118,8 +122,8 @@ internal sealed class AttachmentItemControl : UserControl
     }
     private void Arrange()
     {
-        var inset = this.ScalePixels(_image is null ? 8 : 3); var gap = this.ScalePixels(2);
-        var openWidth = ButtonWidth(_open, ref _openMetrics); var saveWidth = ButtonWidth(_save, ref _saveMetrics); var height = ButtonHeight;
+        var inset = HorizontalInset; var gap = this.ScalePixels(2);
+        var height = ButtonHeight;
         var top = _image is null ? (Height - height) / 2 : PreviewHeight + this.ScalePixels(2);
         if (_image is not null) _image.SetBounds(inset, inset, Math.Max(1, Width - inset * 2), PreviewHeight - inset);
         if (_name is not null)
@@ -131,13 +135,17 @@ internal sealed class AttachmentItemControl : UserControl
         }
         if (StackButtons(Width))
         {
-            _open.SetBounds(inset, top, Math.Max(1, Width - inset * 2), height);
-            _save.SetBounds(inset, top + height, Math.Max(1, Width - inset * 2), height);
+            var width = Math.Max(1, Width - inset * 2);
+            _open.SetBounds(inset, top, width, height);
+            _openFolder.SetBounds(inset, _open.Bottom, width, height);
+            _save.SetBounds(inset, _openFolder.Bottom, width, height);
         }
         else
         {
-            var left = Math.Max(inset, Width - inset - openWidth - saveWidth - gap);
-            _open.SetBounds(left, top, openWidth, height); _save.SetBounds(_open.Right + gap, top, saveWidth, height);
+            var left = Width - inset - ActionWidth;
+            _open.SetBounds(left, top, ButtonWidth(_open, ref _openMetrics), height);
+            _openFolder.SetBounds(_open.Right + gap, top, ButtonWidth(_openFolder, ref _openFolderMetrics), height);
+            _save.SetBounds(_openFolder.Right + gap, top, ButtonWidth(_save, ref _saveMetrics), height);
         }
     }
     protected override void OnPaint(PaintEventArgs e)
@@ -162,7 +170,7 @@ internal sealed class AttachmentItemControl : UserControl
     {
         if (_actions is null || IsDisposed || _stopped) return;
         var request = ++_locationRequest;
-        _open.Enabled = _save.Enabled = !_actions.IsBusy(_file.Id);
+        _open.Enabled = _openFolder.Enabled = _save.Enabled = !_actions.IsBusy(_file.Id);
         if (!_open.Enabled) { _location.Text = _actions.State(_file.Id); return; }
         if (_actions.BackgroundState(_file.Id) is { } state) { _location.Text = state; return; }
         try

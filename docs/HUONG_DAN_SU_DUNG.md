@@ -1,10 +1,10 @@
 # Hướng dẫn sử dụng LanChat
 
-**LanChat 1.2.14** · Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến.
+**LanChat 1.2.15** · Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến.
 
 [Thiết lập](#cài-đặt-và-kết-nối-lần-đầu) · [Nhắn tin](#nhắn-tin-riêng-và-theo-nhóm) · [Gửi ảnh và tệp](#gửi-ảnh-tệp-và-thư-mục) · [Cập nhật](#cập-nhật-và-thoát-ứng-dụng)
 
-![Hội thoại LanChat 1.2.14 với giao diện sáng](screenshots/chat.png)
+![Hội thoại LanChat với giao diện sáng](screenshots/chat.png)
 
 | Màn hình | Mở từ |
 | --- | --- |
@@ -67,14 +67,16 @@ Nhấp phải hội thoại để ghim, tắt thông báo hoặc **Xóa hội th
 - Chọn **Chụp vùng màn hình (ẩn LanChat)** để chụp nội dung phía sau cửa sổ hoặc **Chụp vùng màn hình (có LanChat)** để giữ cửa sổ trong vùng chụp. Kéo chuột để chọn vùng rồi nhả để chụp. Nhấn **Esc** để hủy.
 - Ảnh dán hoặc chụp xuất hiện dưới dạng PNG trong bản nháp. Kiểm tra bản xem trước, gỡ tệp nếu cần, rồi bấm **Gửi**. Mỗi tin có thể đính kèm tối đa 20 mục.
 - Khi gửi hoặc nhận tin, LanChat tự tải ảnh, tệp và toàn bộ nội dung thư mục về nền, kể cả khi bạn đang xem hội thoại khác. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy. Nếu máy giữ tệp đang ngoại tuyến, ứng dụng tự thử lại và tiếp tục kiểm tra tệp còn thiếu khi mở lại LanChat.
-- Khi Mở/Lưu mất thời gian, hộp tiến độ phân biệt chờ tác vụ, chờ máy nguồn, tải, kiểm tra và chuẩn bị. Có thể Hủy; nếu còn người khác chờ, lượt chuẩn bị chung vẫn tiếp tục. Nguồn không trả lời sẽ hết hạn để thử nguồn khác; không thay đổi phần mềm bảo vệ Windows.
+- Khi **Mở**, **Mở thư mục** hoặc **Lưu về máy** cần thời gian, hộp tiến độ hiển thị các bước chờ, tải, kiểm tra và chuẩn bị. Bạn có thể bấm **Hủy**. Lượt chuẩn bị chung vẫn tiếp tục nếu còn người khác chờ. LanChat thử nguồn khác khi máy nguồn hết thời gian phản hồi.
 - Bấm ảnh trong tin nhắn để xem lớn. Dùng phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và nhấn **Esc** để đóng.
 
 Khi danh sách nội dung thư mục đã có trên máy và được xác minh, trung tâm truyền hiển thị tổng dung lượng và số tệp. Dấu **—** nghĩa là chưa xác định. Đóng trung tâm truyền vẫn cho phép tải nền tiếp tục.
 
 ## Lưu đính kèm và mở lại bản đã sửa
 
-- **Mở** cạnh mỗi tệp, thư mục hoặc ảnh dùng ứng dụng mặc định của Windows; thư mục mở trong Explorer. Bấm trực tiếp tên tệp/thư mục vẫn mở như trước, còn bấm ảnh vẫn vào khung xem LanChat với ảnh gốc của tin nhắn.
+- **Mở** dùng ứng dụng mặc định của Windows cho tài liệu và ảnh. Bấm vào ảnh trong tin nhắn để xem ảnh gốc trong LanChat.
+- **Mở thư mục** nằm giữa **Mở** và **Lưu về máy**. Với tệp và ảnh, nút này mở thư mục chứa bản đang làm việc trong File Explorer. Với một thư mục đính kèm, nút này mở chính thư mục đó.
+- Với tệp thực thi, tập lệnh và bộ cài như `.exe`, `.cmd`, `.bat` và `.msi`, bấm **Mở** hoặc bấm tên tệp sẽ mở thư mục chứa tệp. Bạn tự chạy tệp trong File Explorer. LanChat kiểm tra phần mở rộng của cả tên gốc và tên đang lưu trên máy.
 - **Lưu về máy** lưu bản đang làm việc, gồm các chỉnh sửa bằng Word, Excel hoặc trình sửa ảnh. Tệp dùng hộp thoại chọn tên và nơi lưu, giữ đầy đủ tên nhiều dấu chấm như **abc.z.exe**. Chấp nhận tên gợi ý sẽ giữ nguyên đuôi; Windows hỏi trước khi ghi đè. Thư mục dùng hộp thoại chọn nơi lưu, rồi giữ nguyên thư mục con và nội dung đang làm việc. Dòng trạng thái và tooltip hiển thị vị trí đã lưu.
 - Lần lưu đầu chuyển bản làm việc của LanChat ra vị trí đã chọn. Nếu lưu tiếp sang nơi khác, ứng dụng tạo bản sao mới và giữ bản đã lưu trước. Từ đó, **Mở** luôn dùng vị trí mới nhất, kể cả khi khởi động lại. Đóng tệp trong ứng dụng khác nếu Windows báo tệp đang bận, rồi thử lưu lại.
 - Với tin có nhiều đính kèm, mở menu **… → Lưu tất cả đính kèm của tin…**. Chỉ chọn thư mục một lần cho cả ảnh, tệp và thư mục của tin đó. Trong khung xem ảnh, menu **… → Lưu tất cả ảnh của tin…** chỉ lưu ảnh cùng tin với ảnh đang chọn. Các thao tác tương ứng cũng có ở bảng **Thông tin hội thoại** và cửa sổ xem tệp.

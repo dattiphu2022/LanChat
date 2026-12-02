@@ -6,11 +6,20 @@ using LanChat.WinForms.Forms;
 
 namespace LanChat.WinForms.Controls;
 
-internal enum AttachmentCommand { Open, Save, SaveMessage, SaveMessageImages }
+internal enum AttachmentCommand { Open, OpenFolder, Save, SaveMessage, SaveMessageImages }
 
 /// <summary>Shared by chat, the information panel and viewers within one network.</summary>
 internal sealed class AttachmentActions : IDisposable
 {
+    private static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".com", ".scr", ".pif", ".cpl", ".dll", ".ocx", ".sys", ".bat", ".cmd", ".ps1", ".ps2", ".psm1",
+        ".vbs", ".vbe", ".js", ".jse", ".ws", ".wsf", ".wsh", ".wsc", ".hta", ".sct",
+        ".msi", ".msp", ".msu", ".appx", ".appxbundle", ".msix", ".msixbundle", ".appinstaller",
+        ".application", ".appref-ms", ".jar", ".jnlp", ".py", ".pyw", ".pyc", ".pyo", ".pyz", ".pyzw", ".pl", ".sh",
+        ".lnk", ".url", ".website", ".scf", ".shb", ".shs", ".msc", ".reg", ".wsb", ".xll"
+    };
+
     private readonly IFileTransferService files;
     private readonly System.Windows.Forms.Timer _watchTimer = new() { Interval = 500 };
     private readonly Dictionary<Guid, int> _watched = [];
@@ -92,12 +101,14 @@ internal sealed class AttachmentActions : IDisposable
     public Task<LocalAttachmentLocation> LocationAsync(AttachmentDto file, CancellationToken ct) =>
         Task.Run(() => files.GetLocalLocationAsync(file, ct), ct);
 
-    public async Task OpenAsync(Control owner, AttachmentDto file, CancellationToken lifetime, Action<string>? launch = null)
+    public async Task OpenAsync(Control owner, AttachmentDto file, CancellationToken lifetime, Action<string>? launch = null, bool openFolder = false)
     {
         if (!_busy.Add(file.Id)) return;
         Notify(file.Id);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        using var progress = new AttachmentOpenProgressForm(file.FileName, cancellation, file.MimeType == FolderAttachment.MimeType);
+        var isFolder = file.MimeType == FolderAttachment.MimeType;
+        var openingFolder = isFolder || openFolder;
+        using var progress = new AttachmentOpenProgressForm(file.FileName, cancellation, isFolder);
         try
         {
             var report = new Progress<FileProgress>(p => { if (!progress.IsDisposed && !cancellation.IsCancellationRequested) { progress.Report(p); Report(file.Id, p); } });
@@ -113,18 +124,21 @@ internal sealed class AttachmentActions : IDisposable
             }
             cancellation.Token.ThrowIfCancellationRequested();
             if (owner.IsDisposed) return;
+            openingFolder = openingFolder || IsExecutableName(Path.GetFileName(path)) || IsExecutableName(file.FileName);
+            if (openingFolder && !isFolder)
+                path = Path.GetDirectoryName(path) ?? throw new IOException("Không xác định được thư mục chứa tệp.");
             if (launch is not null) launch(path);
             else
             {
                 var launching = new FileProgress(0, 0, AttachmentPhase.Launching);
                 progress.Report(launching); Report(file.Id, launching);
-                await LaunchAsync(path);
+                await LaunchAsync(path, openingFolder);
             }
         }
         catch (OperationCanceledException) { }
-        catch (Win32Exception ex) when (ex.NativeErrorCode is 1155 or 31)
+        catch (Win32Exception ex) when (!openingFolder && (ex.NativeErrorCode is 1155 or 31))
         { progress.Hide(); UiInteraction.Warn(owner, "Windows chưa có ứng dụng mặc định để mở loại tệp này. Hãy chọn ứng dụng phù hợp rồi bấm Mở lại."); }
-        catch (Exception ex) { progress.Hide(); UiInteraction.Warn(owner, ex.Message, "Chưa mở được đính kèm"); }
+        catch (Exception ex) { progress.Hide(); UiInteraction.Warn(owner, ex.Message, openingFolder ? "Chưa mở được thư mục" : "Chưa mở được đính kèm"); }
         finally { progress.Close(); _busy.Remove(file.Id); _states.Remove(file.Id); Notify(file.Id); }
     }
 
@@ -252,12 +266,34 @@ internal sealed class AttachmentActions : IDisposable
         throw new OperationCanceledException("Đã hủy tìm lại đính kèm.");
     }
 
-    private static Task LaunchAsync(string path)
+    private static bool IsExecutableName(string name)
+    {
+        // Win32 can ignore trailing dots and spaces when resolving file names.
+        name = name.TrimEnd(' ', '.');
+        var dot = name.LastIndexOf('.');
+        if (dot < 0) return false;
+        var extension = name.Substring(dot);
+        return ExecutableExtensions.Contains(extension) ||
+            (Environment.GetEnvironmentVariable("PATHEXT")?.Split(';').Contains(extension, StringComparer.OrdinalIgnoreCase) ?? false);
+    }
+
+    private static Task LaunchAsync(string path, bool openFolder)
     {
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
-            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "open", WorkingDirectory = Path.GetDirectoryName(path) }); result.TrySetResult(true); }
+            try
+            {
+                if (openFolder && !Directory.Exists(path)) throw new DirectoryNotFoundException("Không tìm thấy thư mục chứa tệp.");
+                // The trailing directory component keeps the shell target a directory path.
+                using var process = Process.Start(new ProcessStartInfo(openFolder ? Path.Combine(path, ".") : path)
+                {
+                    UseShellExecute = true,
+                    Verb = openFolder ? "explore" : "open",
+                    WorkingDirectory = openFolder ? path : Path.GetDirectoryName(path)
+                });
+                result.TrySetResult(true);
+            }
             catch (Exception ex) { result.TrySetException(ex); }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); return result.Task;

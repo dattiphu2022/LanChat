@@ -27,13 +27,14 @@ public sealed class AttachmentForm : DpiForm
         UiInteraction.Wrap(name, layout); UiInteraction.Wrap(_state, layout);
         var buttons = Theme.Toolbar(); var download = Theme.Button("Tải từ máy trong mạng", UiIcon.Download);
         var save = Theme.Button("Lưu về máy", UiIcon.Save); var open = Theme.Button("Mở", UiIcon.Open); var cancel = Theme.Secondary("Hủy tải", UiIcon.Close);
-        buttons.Controls.AddRange([open, save, download, cancel, UiInteraction.CloseButton(this)]);
+        var openFolder = Theme.Button("Mở thư mục", UiIcon.Folder);
+        buttons.Controls.AddRange([open, openFolder, save, download, cancel, UiInteraction.CloseButton(this)]);
         layout.Controls.Add(name, 0, 0); layout.Controls.Add(_state, 0, 1); layout.Controls.Add(_image, 0, 2); layout.Controls.Add(_progress, 0, 3); layout.Controls.Add(buttons, 0, 4); Controls.Add(layout);
         void UpdateButtons()
         {
             var busy = _operation is not null;
             download.Enabled = !_loading && !busy;
-            open.Enabled = save.Enabled = !_loading && !busy && !actions.IsBusy(file.Id);
+            open.Enabled = openFolder.Enabled = save.Enabled = !_loading && !busy && !actions.IsBusy(file.Id);
             cancel.Visible = busy; cancel.Enabled = busy && !_operation!.IsCancellationRequested;
             _progress.Visible = busy;
         }
@@ -93,8 +94,15 @@ public sealed class AttachmentForm : DpiForm
             catch (OperationCanceledException) { }
             catch (Exception ex) { if (!_closed) _state.Text = UiText.HideIpAddresses(ex.Message); }
         }
-        open.Click += async (_, _) => { if (!open.Enabled) return; open.Enabled = save.Enabled = false; await actions.OpenAsync(this, file, _lifetime.Token); if (!_closed) { UpdateButtons(); await ShowLocation(); } };
-        save.Click += async (_, _) => { if (!save.Enabled) return; open.Enabled = save.Enabled = false; await actions.SaveAsync(this, file, _lifetime.Token); if (!_closed) { UpdateButtons(); await ShowLocation(); } };
+        async Task RunAttachmentActionAsync(Func<Task> action)
+        {
+            open.Enabled = openFolder.Enabled = save.Enabled = false;
+            await action();
+            if (!_closed) { UpdateButtons(); await ShowLocation(); }
+        }
+        open.Click += async (_, _) => await RunAttachmentActionAsync(() => actions.OpenAsync(this, file, _lifetime.Token));
+        openFolder.Click += async (_, _) => await RunAttachmentActionAsync(() => actions.OpenAsync(this, file, _lifetime.Token, openFolder: true));
+        save.Click += async (_, _) => await RunAttachmentActionAsync(() => actions.SaveAsync(this, file, _lifetime.Token));
         void Stop()
         {
             if (_closed) return;

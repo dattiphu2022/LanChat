@@ -4,21 +4,21 @@ Cài Inno Setup 6.3 trở lên trên máy build. Bộ cài chạy theo tài kho�
 
 ## Phát hành công khai từ Visual Studio
 
-1. Đặt `CurrentApplicationVersion` trong `src/LanChat.Application/Contracts.cs` thành phiên bản sẽ phát hành, chẳng hạn `1.2.1`.
+1. Đồng bộ phiên bản phát hành trong `Directory.Build.props`, `CurrentApplicationVersion` trong `src/LanChat.Application/Contracts.cs` và `AppVersion` trong `installer/LanChat.iss`.
 2. Mở `LanChat.sln`. Trong **Solution Explorer**, nhấp phải project **LanChat.WinForms → Publish**.
 3. Chọn profile **PublicRelease** và bấm **Publish**. Chờ thông báo `Public publish ready` trong **Output**.
 4. Mở [LanChat.Public.iss](LanChat.Public.iss) trong Inno Setup Compiler. Chọn **Build → Compile** để tạo `artifacts/public-release/installer/LanChat-Setup-Windows-x64.exe`.
-5. Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.1`. Tạo release ổn định từ tag đó, đính kèm EXE với nguyên tên và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
+5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.15`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
 
 Profile **PublicRelease** kiểm tra tài nguyên và tệp cấp mã mạng trước khi chuẩn bị bộ cài. `LanChat.Public.iss` lấy phiên bản và đường dẫn ứng dụng từ lần publish công khai thành công gần nhất. Với bản cập nhật, tăng phiên bản trong code rồi lặp lại Publish, Compile và tải EXE lên một tag mới.
 
 ## Phát hành công khai bằng lệnh
 
 ```powershell
-pwsh -NoProfile -File scripts/Publish-Windows.ps1 -PublicRelease
+pwsh -NoProfile -File scripts/Publish-Windows.ps1 -PublicRelease -DevelopmentSign
 ```
 
-Script publish sang thư mục mới, kiểm tra tệp cấp mã và tài nguyên nhúng, rồi tạo `artifacts/installer/LanChat-Setup-Windows-x64.exe`. Khi phát hành phiên bản mới, đặt `CurrentApplicationVersion` trong `src/LanChat.Application/Contracts.cs` thành `X.Y.Z`, build lại và đính kèm chính tệp EXE này vào bản GitHub Release ổn định có tag `vX.Y.Z`. LanChat dùng kích thước và SHA-256 trong [GitHub Release Assets](https://docs.github.com/en/rest/releases/assets) để xác minh bộ cài trước khi mở.
+Script publish sang thư mục mới, kiểm tra tệp cấp mã và tài nguyên nhúng, rồi tạo `artifacts/installer/LanChat-Setup-Windows-x64.exe` và xác minh chữ ký. Đồng bộ phiên bản theo bước 1, build lại và đính kèm tệp EXE vào bản GitHub Release ổn định có tag `vX.Y.Z`. LanChat dùng kích thước và SHA-256 để xác minh bộ cài trước khi mở. [GitHub Release Assets](https://docs.github.com/en/rest/releases/assets)
 
 Bộ cài dùng cùng AppId để nâng cấp tại chỗ. Kiểm tra hồ sơ, cấu hình mạng và lịch sử khi thử nâng cấp từ bản trước bằng cùng tài khoản Windows. Người dùng cài lần đầu chọn **Mạng chat → Thêm mã** hoặc **Tạo mạng**. [Hướng dẫn sử dụng](../docs/HUONG_DAN_SU_DUNG.md)
 

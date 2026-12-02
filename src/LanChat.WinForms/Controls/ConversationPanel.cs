@@ -92,13 +92,15 @@ internal sealed class ConversationPanel : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var location = Theme.Label("", 8); location.AutoSize = false; location.AutoEllipsis = true; location.Height = 24; location.ForeColor = Theme.Muted;
-        var buttons = Theme.Toolbar(); var open = Theme.Secondary("Mở", UiIcon.Open); var save = Theme.Secondary("Lưu về máy", UiIcon.Save);
+        var buttons = Theme.Toolbar(); var open = Theme.Secondary("Mở", UiIcon.Open);
+        var openFolder = Theme.Secondary("Mở thư mục", UiIcon.Folder); var save = Theme.Secondary("Lưu về máy", UiIcon.Save);
         var more = Theme.Icon(UiIcon.More, "Tùy chọn tệp đính kèm");
         var menu = new ThemeMenuStrip();
         var all = menu.Items.Add("Lưu tất cả đính kèm của tin…", UiIcons.ForMenu(UiIcon.Save));
         var transfer = menu.Items.Add("Xem tiến độ truyền", UiIcons.ForMenu(UiIcon.File));
         void Command(AttachmentCommand command) { if (list.SelectedItem is FileRow row) AttachmentCommandRequested?.Invoke(row.Item, command); }
         open.Click += (_, _) => Command(AttachmentCommand.Open); save.Click += (_, _) => Command(AttachmentCommand.Save);
+        openFolder.Click += (_, _) => Command(AttachmentCommand.OpenFolder);
         more.Click += (_, _) => menu.Show(more, new Point(0, more.Height)); all.Click += (_, _) => Command(AttachmentCommand.SaveMessage);
         transfer.Click += (_, _) => { if (list.SelectedItem is FileRow row) TransferRequested?.Invoke(row.Item.Id); };
         var generation = 0; Guid? watched = null;
@@ -113,7 +115,7 @@ internal sealed class ConversationPanel : UserControl
                 if (watched is Guid previous) _attachmentActions?.Unwatch(previous);
                 watched = file?.Id; if (watched is Guid next) _attachmentActions?.Watch(next);
             }
-            open.Enabled = save.Enabled = all.Enabled = file is not null && _attachmentActions?.IsBusy(file.Id) != true;
+            open.Enabled = openFolder.Enabled = save.Enabled = all.Enabled = file is not null && _attachmentActions?.IsBusy(file.Id) != true;
             more.Enabled = file is not null;
             location.Text = "";
             if (file is null || _attachmentActions is null || IsDisposed) return;
@@ -131,7 +133,7 @@ internal sealed class ConversationPanel : UserControl
         }
         _refreshAttachmentActions.Add(list, Update);
         list.SelectedIndexChanged += (_, _) => Update(); Update();
-        buttons.Controls.AddRange([open, save, more]); layout.Controls.Add(list, 0, 0); layout.Controls.Add(buttons, 0, 1); layout.Controls.Add(location, 0, 2);
+        buttons.Controls.AddRange([open, openFolder, save, more]); layout.Controls.Add(list, 0, 0); layout.Controls.Add(buttons, 0, 1); layout.Controls.Add(location, 0, 2);
         layout.Disposed += (_, _) => menu.Dispose(); return layout;
     }
 
