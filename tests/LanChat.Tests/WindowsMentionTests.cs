@@ -107,13 +107,18 @@ public sealed partial class WindowsUiTests
     [InlineData(96)] [InlineData(144)] [InlineData(192)]
     public Task ForwardPickerShowsAllContactsKeepsChecksAndButtonsAtHighDpi(int dpi) => OnUi(async host =>
     {
-        var users = Enumerable.Range(0, 20).Select(i => new UserSummary(Guid.NewGuid(), i < 2 ? "Tên trùng" : "Người " + i,
-            i == 0 ? "Kế toán" : "Kỹ thuật", "PC-" + i, "", 0, Guid.NewGuid(), 0, PresenceStatus.Offline)).ToArray();
+        var users = Enumerable.Range(0, 20).Select(i => new UserSummary(Guid.NewGuid(),
+            i switch { 0 or 1 => "Tên trùng", 2 => "Bình", 3 => "An", 19 => "Anh", _ => "Người " + i },
+            i switch { 0 => "Kế toán", 19 => null, _ => "Kỹ thuật" }, "PC-" + i, "", 0, Guid.NewGuid(), 0, PresenceStatus.Offline)).ToArray();
         using var picker = new ForwardRecipientsForm(users, []); picker.Show(host);
         using var fonts = SimulateDpi(picker, dpi); picker.ClientSize = new Size(420 * dpi / 96, 400 * dpi / 96);
         var list = Children(picker).OfType<CheckedListBox>().First(c => c.Visible);
         var search = Children(picker).OfType<PromptTextBox>().Single();
         Assert.Equal(20, list.Items.Count); Assert.False(Button(picker, "Chuyển tiếp").Enabled);
+        Assert.Equal("Tên trùng · Kế toán · PC-0 · Ngoại tuyến", list.Items[0].ToString());
+        Assert.Equal("An · Kỹ thuật · PC-3 · Ngoại tuyến", list.Items[1].ToString());
+        Assert.Equal("Bình · Kỹ thuật · PC-2 · Ngoại tuyến", list.Items[2].ToString());
+        Assert.Equal("Anh · PC-19 · Ngoại tuyến", list.Items[19].ToString());
         list.SetItemChecked(0, true); var selected = Assert.Single(picker.Selected);
         search.Text = "ke toan"; Assert.Single(list.Items); search.Text = "";
         Assert.Equal(selected.Id, Assert.Single(picker.Selected).Id); Assert.Single(list.CheckedItems);

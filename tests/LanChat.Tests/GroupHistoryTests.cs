@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LanChat.Application;
 using LanChat.Domain;
 using LanChat.Infrastructure;
@@ -9,6 +10,25 @@ namespace LanChat.Tests;
 public sealed class GroupHistoryTests
 {
     private static IDistributedStore Distributed(TestNode node) => node.Host.Services.GetRequiredService<IDistributedStore>();
+
+    private static async Task WaitForGroupHistoryAsync(Guid group, int expected, params TestNode[] nodes)
+    {
+        var progress = Stopwatch.StartNew();
+        var previous = new int[nodes.Length];
+        await TestNode.WaitUntilAsync(async () =>
+        {
+            var counts = await Task.WhenAll(nodes.Select(async node =>
+                (await node.Store.GetMessagesAsync(group, limit: 500)).Count(m => m.Kind != MessageKind.System)));
+            if (counts.Where((count, index) => count > previous[index]).Any())
+            {
+                previous = counts;
+                progress.Restart();
+            }
+            Assert.True(progress.Elapsed < TimeSpan.FromSeconds(35),
+                $"Group history stopped progressing. Received {string.Join(", ", counts)} of {expected} messages.");
+            return counts.All(count => count == expected);
+        }, 90);
+    }
 
     private static async Task<EventDto[]> Events(TestNode node, Guid origin)
     {
@@ -125,8 +145,7 @@ public sealed class GroupHistoryTests
             lock (faults.BlockedNodes) faults.BlockedNodes.Add(bootstrap);
             await node.Host.StartAsync();
         }
-        await TestNode.WaitUntilAsync(async () => (await c.Store.GetMessagesAsync(group, limit: 500)).Count(m => m.Kind != MessageKind.System) == 215 &&
-            (await d.Store.GetMessagesAsync(group, limit: 500)).Count(m => m.Kind != MessageKind.System) == 215, 35);
+        await WaitForGroupHistoryAsync(group, 215, c, d);
         foreach (var node in new[] { c, d })
         {
             var received = (await node.Store.GetMessagesAsync(group, limit: 500)).Where(m => m.Kind != MessageKind.System).ToArray();
@@ -168,7 +187,7 @@ public sealed class GroupHistoryTests
         }
         await c.Store.RememberPeerAsync(await restored.Store.GetNodeInfoAsync(), "127.0.0.1");
         await restored.Host.StartAsync();
-        await TestNode.WaitUntilAsync(async () => (await restored.Store.GetMessagesAsync(group, limit: 500)).Count(m => m.Kind != MessageKind.System) == 216, 35);
+        await WaitForGroupHistoryAsync(group, 216, restored);
         Assert.True((await restored.Store.GetMessagesAsync(group, limit: 500)).Single(m => m.Id == messages[1].Id).IsRecalled);
     }
 

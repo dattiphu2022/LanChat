@@ -24,6 +24,21 @@ public sealed partial class ChatStore
         })));
     }
 
+    internal HashSet<Guid> MissingGroupMessageOrigins(CancellationToken ct)
+    {
+        using var db = database.Open(ct);
+        var local = db.Required<LocalSettings>();
+        using var query = db.Command(
+            "SELECT DISTINCT e.OriginNodeId FROM ReplicationEvents e JOIN Groups g ON g.Id=e.ConversationId " +
+            "JOIN GroupMembers member ON member.GroupId=g.Id AND member.UserId=$0 " +
+            "LEFT JOIN Messages m ON m.Id=e.EntityId WHERE g.IsDeleted=0 AND e.Type=$1 AND m.Id IS NULL",
+            local.UserId, ReplicationEventType.MessageCreated);
+        using var reader = query.ExecuteReader();
+        var origins = new HashSet<Guid>();
+        while (reader.Read()) origins.Add(reader.GetGuid(0));
+        return origins;
+    }
+
     internal Task<EventBatch> AddGroupHistoryAsync(EventBatch batch, Guid recipientNodeId, CancellationToken ct)
     {
         using var db = database.Open(ct);

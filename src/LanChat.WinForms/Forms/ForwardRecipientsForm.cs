@@ -5,7 +5,7 @@ namespace LanChat.WinForms.Forms;
 
 internal sealed class ForwardRecipientsForm : DpiForm
 {
-    private sealed record Choice(ForwardDestination Destination, string Detail)
+    private sealed record Choice(ForwardDestination Destination, string Detail, string? Department = null)
     { public override string ToString() => Destination.Name + (Detail.Length > 0 ? " · " + Detail : ""); }
     private readonly Choice[] _choices;
     private readonly HashSet<(Guid Id, bool Group)> _selected = [];
@@ -22,9 +22,14 @@ internal sealed class ForwardRecipientsForm : DpiForm
         StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false; MinimizeBox = MaximizeBox = false;
         ClientSize = new Size(570, 510); MinimumSize = new Size(380, 350);
         _choices = contacts.Select(u => new Choice(new(u.UserId, false, u.DisplayName),
-            string.Join(" · ", new[] { u.Department, u.DeviceName, u.Presence == LanChat.Domain.PresenceStatus.Online ? "Trực tuyến" : "Ngoại tuyến" }.Where(v => !string.IsNullOrWhiteSpace(v)))))
+            string.Join(" · ", new[] { u.Department, u.DeviceName, u.Presence == LanChat.Domain.PresenceStatus.Online ? "Trực tuyến" : "Ngoại tuyến" }.Where(v => !string.IsNullOrWhiteSpace(v))),
+            string.IsNullOrWhiteSpace(u.Department) ? null : u.Department!.Trim()))
             .Concat(conversations.Where(c => c.Kind == LanChat.Domain.ConversationKind.Group).Select(c => new Choice(new(c.Id, true, c.DisplayName), "Nhóm")))
-            .GroupBy(c => (c.Destination.Id, c.Destination.Group)).Select(g => g.First()).OrderBy(c => c.Destination.Name).ToArray();
+            .GroupBy(c => (c.Destination.Id, c.Destination.Group)).Select(g => g.First())
+            .OrderBy(c => !c.Destination.Group && c.Department is null)
+            .ThenBy(c => c.Department)
+            .ThenBy(c => c.Destination.Name)
+            .ToArray();
         var layout = Theme.Stack(4); layout.Padding = new Padding(12);
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));

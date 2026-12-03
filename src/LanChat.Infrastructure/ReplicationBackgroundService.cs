@@ -59,14 +59,26 @@ public sealed class ReplicationBackgroundService(IDistributedStore store, ChatSt
             var changed = 0;
             async Task SyncPeer(PeerEndpoint peer, CancellationToken token)
             {
+                var sent = new HashSet<Guid>();
+                async Task PushAsync(EventDto[] events, CancellationToken cancellation)
+                {
+                    var ack = await transport.CallAsync<EventAck>(peer, "EventPush", new EventBatch(events), cancellation);
+                    var accepted = events.Select(item => item.Id).Intersect(ack.EventIds).ToArray();
+                    sent.UnionWith(accepted);
+                    lock (acknowledged) acknowledged.UnionWith(accepted);
+                }
+
+                async Task FlushUserActivityAsync(CancellationToken cancellation)
+                {
+                    var current = await chat.GetOutboxAsync(includeReceipts: false, cancellation);
+                    var unsent = current.Where(item => !sent.Contains(item.Id)).ToArray();
+                    if (unsent.Length > 0) await PushAsync(unsent, cancellation);
+                }
+
                 try
                 {
-                    if (pending.Length > 0)
-                    {
-                        var ack = await transport.CallAsync<EventAck>(peer, "EventPush", new EventBatch(pending), token);
-                        lock (acknowledged) foreach (var id in ack.EventIds) if (pendingIds.Contains(id)) acknowledged.Add(id);
-                    }
-                    if (await ReconcilePeerAsync(peer, self, token)) Interlocked.Increment(ref changed);
+                    if (pending.Length > 0) await PushAsync(pending, token);
+                    if (await ReconcilePeerAsync(peer, self, token, FlushUserActivityAsync)) Interlocked.Increment(ref changed);
                     Interlocked.Increment(ref synced);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -95,7 +107,8 @@ public sealed class ReplicationBackgroundService(IDistributedStore store, ChatSt
     public async Task ReconcilePeerAsync(PeerEndpoint peer, CancellationToken ct) =>
         await ReconcilePeerAsync(peer, await chat.GetNodeInfoAsync(ct), ct);
 
-    private async Task<bool> ReconcilePeerAsync(PeerEndpoint peer, NodeInfoDto self, CancellationToken ct)
+    private async Task<bool> ReconcilePeerAsync(PeerEndpoint peer, NodeInfoDto self, CancellationToken ct,
+        Func<CancellationToken, Task>? flushUserActivity = null)
     {
         var remote = await transport.CallAsync<ReplicationDigest>(peer, "Digest", self, ct);
         var localRevision = chat.Revision;
@@ -107,7 +120,14 @@ public sealed class ReplicationBackgroundService(IDistributedStore store, ChatSt
         // Replaying history can decrypt, rewrap and project each event within a single RPC deadline.
         EventRangeRequest Page(Guid origin, long after) => new(origin, after, replayHistory ? HistoryReplayPageSize : 100);
         var local = localDigest.Cursors.ToDictionary(x => x.OriginNodeId, x => x.LastOriginSequence);
-        foreach (var origin in remote.Cursors)
+        IEnumerable<CursorDto> remoteOrigins = remote.Cursors;
+        if (replayHistory)
+        {
+            // Restore missing messages before replaying receipt-heavy origins.
+            var missingMessages = chat.MissingGroupMessageOrigins(ct);
+            remoteOrigins = remoteOrigins.OrderByDescending(origin => missingMessages.Contains(origin.OriginNodeId));
+        }
+        foreach (var origin in remoteOrigins)
         {
             var cursor = replayHistory ? 0 : local.GetValueOrDefault(origin.OriginNodeId);
             while (cursor < origin.LastOriginSequence)
@@ -121,6 +141,8 @@ public sealed class ReplicationBackgroundService(IDistributedStore store, ChatSt
                 await store.ImportEventsAsync(batch, ct);
                 var next = batch.Events.Last().OriginSequence;
                 if (next <= cursor) break; cursor = next;
+                // A long replay must leave room for edits, reactions and new messages.
+                if (replayHistory && flushUserActivity is not null) await flushUserActivity(ct);
             }
         }
         var ours = localRevision == chat.Revision ? localDigest.Cursors : (await store.GetDigestAsync(ct)).Cursors;
@@ -137,6 +159,7 @@ public sealed class ReplicationBackgroundService(IDistributedStore store, ChatSt
                 if (ack.EventIds.Length != batch.Events.Length) break;
                 after = batch.Events[batch.Events.Length - 1].OriginSequence;
                 await store.RecordOutboxResultAsync(ack.EventIds, true, ct);
+                if (replayHistory && flushUserActivity is not null) await flushUserActivity(ct);
             }
         }
         if (remote.SupportsGroupHistory) _groupHistoryRevisions[peer.NodeId] = revision;

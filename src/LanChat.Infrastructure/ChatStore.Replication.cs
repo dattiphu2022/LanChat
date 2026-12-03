@@ -87,7 +87,11 @@ public sealed partial class ChatStore
             if (old is not null)
             {
                 if (ToEvent(old) != e) throw new InvalidDataException("Xung đột sự kiện bất biến.");
-                if (e.ConversationId.HasValue && db.Exists<Group>("Id=$0", e.ConversationId)) changed.Add(e.EntityId);
+                // Newly imported history keys refresh existing messages below. Keep
+                // replaying other events, which can depend on updated group membership.
+                if (e.ConversationId.HasValue && db.Exists<Group>("Id=$0", e.ConversationId) &&
+                    (e.Type != ReplicationEventType.MessageCreated || !db.Exists<Message>("Id=$0", e.EntityId)))
+                    changed.Add(e.EntityId);
                 continue;
             }
             if (e.OriginNodeId == s.NodeId) throw new InvalidDataException("Không nhận sự kiện mới giả danh node cục bộ.");
@@ -155,7 +159,9 @@ public sealed partial class ChatStore
             OutboxStatus.Pending, long.MaxValue);
     }
 
-    public async Task<EventDto[]> GetOutboxAsync(CancellationToken ct = default)
+    public Task<EventDto[]> GetOutboxAsync(CancellationToken ct = default) => GetOutboxAsync(includeReceipts: true, ct);
+
+    internal async Task<EventDto[]> GetOutboxAsync(bool includeReceipts, CancellationToken ct)
     {
         using var db = database.Open(ct); var now = DateTime.UtcNow.Ticks;
         // Importing history can enqueue a receipt for every message at once.
@@ -163,10 +169,10 @@ public sealed partial class ChatStore
         var events = db.Rows<ReplicationEvent>(
             "Id IN (SELECT pending.ReplicationEventId FROM OutboxItems pending " +
             "JOIN ReplicationEvents queued ON queued.Id=pending.ReplicationEventId " +
-            "WHERE pending.Status=$0 AND pending.NextRetryTicks<=$1 " +
+            "WHERE pending.Status=$0 AND pending.NextRetryTicks<=$1 AND ($3 OR queued.Type<>$2) " +
             "ORDER BY CASE WHEN queued.Type=$2 THEN 1 ELSE 0 END, pending.NextRetryTicks, queued.OriginSequence LIMIT 20) " +
             "ORDER BY CASE WHEN Type=$2 THEN 1 ELSE 0 END, OriginSequence",
-            OutboxStatus.Pending, now, ReplicationEventType.ReceiptUpdated);
+            OutboxStatus.Pending, now, ReplicationEventType.ReceiptUpdated, includeReceipts);
         var result = new List<EventDto>(); var bytes = 0;
         foreach (var row in events)
         {
