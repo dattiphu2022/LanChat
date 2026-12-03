@@ -450,12 +450,15 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                         finally { if (transfer is { } file) Array.Clear(file.Key, 0, file.Key.Length); }
                         return;
                     case "UpdateInfo":
-                        var updateCaller = WireProtocol.Payload<UpdateInfoRequest>(request).Caller;
+                        var updateInfo = WireProtocol.Payload<UpdateInfoRequest>(request);
+                        var updateCaller = updateInfo.Caller;
                         if (updateCaller.NodeId != request.SourceNodeId) throw new InvalidDataException("Sai định danh máy yêu cầu cập nhật.");
                         await store.ObservePeerAsync(updateCaller, remoteAddress, ChatStore.PeerObservation.Connection, timeout.Token);
-                        var package = services.GetRequiredService<IUpdatePackageProvider>().GetPackage(options.ClusterId);
+                        var updatePackages = services.GetRequiredService<IUpdatePackageProvider>();
+                        var package = updatePackages.GetPackage(options.ClusterId);
                         response = package is null ? new UpdateReply(Error: "Máy nguồn chưa bật chia sẻ hoặc chưa có bộ cài cho mạng này.") :
-                            new UpdateReply(await store.SignUpdateAsync(package, timeout.Token));
+                            new UpdateReply(await store.SignUpdateAsync(package, timeout.Token,
+                                updateInfo.IncludeReleaseNotes ? updatePackages.GetReleaseNotes(package) : null));
                         break;
                     case "UpdateDownload":
                         timeout.CancelAfter(TimeSpan.FromSeconds(30));

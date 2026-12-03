@@ -8,7 +8,7 @@ Cài Inno Setup 6.3 trở lên trên máy build. Bộ cài chạy theo tài kho�
 2. Mở `LanChat.sln`. Trong **Solution Explorer**, nhấp phải project **LanChat.WinForms → Publish**.
 3. Chọn profile **PublicRelease** và bấm **Publish**. Chờ thông báo `Public publish ready` trong **Output**.
 4. Mở [LanChat.Public.iss](LanChat.Public.iss) trong Inno Setup Compiler. Chọn **Build → Compile** để tạo `artifacts/public-release/installer/LanChat-Setup-Windows-x64.exe`.
-5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.16`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
+5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.17`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
 
 Profile **PublicRelease** kiểm tra tài nguyên và tệp cấp mã mạng trước khi chuẩn bị bộ cài. `LanChat.Public.iss` lấy phiên bản và đường dẫn ứng dụng từ lần publish công khai thành công gần nhất. Với bản cập nhật, tăng phiên bản trong code rồi lặp lại Publish, Compile và tải EXE lên một tag mới.
 
@@ -23,6 +23,7 @@ Script publish sang thư mục mới, kiểm tra tệp cấp mã và tài nguyê
 Bộ cài dùng cùng AppId để nâng cấp tại chỗ. Kiểm tra hồ sơ, cấu hình mạng và lịch sử khi thử nâng cấp từ bản trước bằng cùng tài khoản Windows. Người dùng cài lần đầu chọn **Mạng chat → Thêm mã** hoặc **Tạo mạng**. [Hướng dẫn sử dụng](../docs/HUONG_DAN_SU_DUNG.md)
 
 Đầu ra publish, ZIP và bộ cài chứa `LICENSE.txt` và `THIRD-PARTY-NOTICES.txt`.
+Trước khi publish, cập nhật nội dung [release_note.md](../release_note.md). Khi chuyển bộ cài EXE đến máy chia sẻ cập nhật qua LAN, giữ `release_note.md` cạnh bộ cài để LanChat đọc lúc chọn tệp. Máy nhận xem nội dung trong **Cài đặt → Cập nhật**.
 Khi đổi phiên bản hoặc thêm gói NuGet, đối chiếu danh sách gói trực tiếp và bắc cầu
 với DLL trong đầu ra publish. Cập nhật [thông báo bên thứ ba](../docs/THIRD-PARTY-NOTICES.txt)
 từ giấy phép, thông báo bản quyền và tệp NOTICE đi kèm đúng phiên bản gói.

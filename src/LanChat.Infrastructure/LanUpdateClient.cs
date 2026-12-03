@@ -9,7 +9,7 @@ public sealed class LanUpdateClient(ChatStore store, PeerTransport transport, Wi
     {
         peer = await ResolveAsync(peer, ct).ConfigureAwait(false);
         UpdateReply reply;
-        try { reply = await transport.CallAsync<UpdateReply>(peer, "UpdateInfo", new UpdateInfoRequest(await store.GetNodeInfoAsync(ct)), ct).ConfigureAwait(false); }
+        try { reply = await transport.CallAsync<UpdateReply>(peer, "UpdateInfo", new UpdateInfoRequest(await store.GetNodeInfoAsync(ct), IncludeReleaseNotes: true), ct).ConfigureAwait(false); }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or SocketException or OperationCanceledException)
         { throw new IOException("Máy nguồn chưa hỗ trợ cập nhật LAN hoặc không phản hồi. Hãy kiểm tra phiên bản và kết nối của máy nguồn.", ex); }
         if (reply.Manifest is not { } manifest) throw new IOException(reply.Error ?? "Máy nguồn chưa có bộ cài để chia sẻ.");

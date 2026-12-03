@@ -40,6 +40,12 @@ public sealed class LocalUpdatePackages(string dataDirectory) : IUpdatePackagePr
         return Path.Combine(_root, package.Tag, package.Digest.Substring(7), UpdatePackage.AssetName);
     }
     public Stream OpenLocal(UpdatePackage package) => new FileStream(PackagePath(package), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+    public string? GetReleaseNotes(UpdatePackage package)
+    {
+        var notes = ReadReleaseNotes(Path.GetDirectoryName(PackagePath(package))!);
+        return notes ?? (package.Version == NodeInfoDto.CurrentApplicationVersion
+            ? ReadReleaseNotes(AppDomain.CurrentDomain.BaseDirectory) : null);
+    }
     public Stream OpenPackage(Guid networkId, string packageId)
     {
         lock (_gate)
@@ -85,10 +91,37 @@ public sealed class LocalUpdatePackages(string dataDirectory) : IUpdatePackagePr
                     throw new IOException("Bản chia sẻ trong cache đã hỏng. Hãy kiểm tra thư mục dữ liệu.");
             }
             else File.Move(temporary, target);
+            SaveReleaseNotes(path, Path.GetDirectoryName(target)!);
             return package;
         }
         finally { if (temporary is not null && File.Exists(temporary)) File.Delete(temporary); lock (_gate) _preparing--; }
     }
+    private static string? ReadReleaseNotes(string directory)
+    {
+        try
+        {
+            using var file = new FileStream(Path.Combine(directory, UpdateReleaseNotes.FileName), FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(file);
+            var buffer = new char[UpdateReleaseNotes.MaxLength + 1];
+            return UpdateReleaseNotes.Normalize(new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static void SaveReleaseNotes(string installerPath, string cacheDirectory)
+    {
+        var notes = ReadReleaseNotes(Path.GetDirectoryName(Path.GetFullPath(installerPath))!);
+        if (notes is null) return;
+        var temporary = Path.Combine(cacheDirectory, Guid.NewGuid().ToString("N") + ".part");
+        try
+        {
+            File.WriteAllText(temporary, notes);
+            FrameworkIO.PublishFile(temporary, Path.Combine(cacheDirectory, UpdateReleaseNotes.FileName));
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
     private static string Inspect(string path)
     {
         if (!string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Hãy chọn bộ cài LanChat dạng EXE.");
@@ -121,5 +154,6 @@ internal sealed class UpdateReadStream(Stream input, Action close) : Stream
 internal sealed class NoUpdatePackages : IUpdatePackageProvider
 {
     public UpdatePackage? GetPackage(Guid networkId) => null;
+    public string? GetReleaseNotes(UpdatePackage package) => null;
     public Stream OpenPackage(Guid networkId, string packageId) => throw new IOException("Máy này chưa bật chia sẻ cập nhật.");
 }

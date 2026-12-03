@@ -30,7 +30,7 @@ internal sealed class LocalUpdateSource(LocalUpdatePackages packages, UpdatePack
     {
         ct.ThrowIfCancellationRequested();
         if (!UpdatePackage.IsValid(package) || !File.Exists(packages.PackagePath(package!))) throw new IOException("Chưa chọn bộ cài hoặc bản cục bộ đã mất. Hãy mở Cài đặt → Cập nhật để chọn lại.");
-        return Task.FromResult(new UpdateCheck(UpdateRelease.From(package!, Key), "Bộ cài cục bộ đã sẵn sàng."));
+        return Task.FromResult(new UpdateCheck(UpdateRelease.From(package!, Key, packages.GetReleaseNotes(package!)), "Bộ cài cục bộ đã sẵn sàng."));
     }
     public Task<Stream> OpenAsync(UpdateRelease release, CancellationToken ct)
     {
@@ -51,7 +51,7 @@ internal sealed class LanUpdateSource(UpdateSettings settings, Func<Guid, IServi
     public async Task<UpdateCheck> CheckAsync(CancellationToken ct)
     {
         var manifest = await Client.CheckAsync(Peer, ct).ConfigureAwait(false);
-        return new(UpdateRelease.From(manifest.Package, Key), "Đã kiểm tra bộ cài từ máy nguồn LAN.");
+        return new(UpdateRelease.From(manifest.Package, Key, manifest.ReleaseNotes), "Đã kiểm tra bộ cài từ máy nguồn LAN.");
     }
     public Task<Stream> OpenAsync(UpdateRelease release, CancellationToken ct) => Client.OpenAsync(Peer, release.Package, ct);
 }
@@ -73,7 +73,7 @@ internal sealed class GitHubUpdateSource(HttpClient http) : IUpdateSource
         if (release is null || release.Draft || release.Prerelease || !UpdatePackage.TryVersion(release.Tag, out _))
             return new(null, "GitHub chưa có bản phát hành ổn định với phiên bản hợp lệ.");
         var asset = release.Assets?.FirstOrDefault(a => a.Name == UpdatePackage.AssetName && a.State == "uploaded");
-        var candidate = new UpdateRelease(release.Tag!, asset?.Size ?? 0, asset?.Digest ?? "");
+        var candidate = new UpdateRelease(release.Tag!, asset?.Size ?? 0, asset?.Digest ?? "", ReleaseNotes: UpdateReleaseNotes.Normalize(release.Body));
         // Older releases need not have installer metadata; report up-to-date before validating assets.
         if (System.Version.Parse(candidate.Version) <= System.Version.Parse(NodeInfoDto.CurrentApplicationVersion))
             return new(null, "Bạn đang dùng phiên bản LanChat mới nhất.");
@@ -107,7 +107,7 @@ internal sealed class GitHubUpdateSource(HttpClient http) : IUpdateSource
     }
     private sealed record GitHubRelease([property: JsonPropertyName("tag_name")] string? Tag,
         [property: JsonPropertyName("draft")] bool Draft, [property: JsonPropertyName("prerelease")] bool Prerelease,
-        [property: JsonPropertyName("assets")] GitHubAsset[]? Assets);
+        [property: JsonPropertyName("assets")] GitHubAsset[]? Assets, [property: JsonPropertyName("body")] string? Body);
     private sealed record GitHubAsset([property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("state")] string? State,
         [property: JsonPropertyName("size")] long Size, [property: JsonPropertyName("digest")] string? Digest,
         [property: JsonPropertyName("browser_download_url")] string? Url);

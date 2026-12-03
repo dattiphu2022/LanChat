@@ -26,6 +26,7 @@
     <EmbeddedResource Include="../../LICENSE" LogicalName="LanChat.License" />
     <Content Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../release_note.md" Link="release_note.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../CodeSigning.local.props" Condition="Exists('../../CodeSigning.local.props')" />
   <Target Name="SignDevelopmentBuild" AfterTargets="Build" Condition="'$(LanChatDevelopmentSigning)' == 'true'">
@@ -52,5 +53,6 @@
                       Lines="#define PublishDir &quot;$([MSBuild]::EnsureTrailingSlash('$(InstallerPublishDir)')).&quot;"
                       Overwrite="true" Encoding="UTF-8" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="&quot;$(InnoSetupCompiler)&quot; &quot;/DPublishDir=$([MSBuild]::EnsureTrailingSlash('$(InstallerPublishDir)')).&quot; $(DevelopmentSignArguments) &quot;$(InstallerScript)&quot;" />
+    <Copy SourceFiles="$(InstallerPublishDir)/release_note.md" DestinationFolder="$(MSBuildProjectDirectory)/../../artifacts/installer" />
   </Target>
 </Project>

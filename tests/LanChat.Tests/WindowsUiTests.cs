@@ -90,9 +90,10 @@ public sealed partial class WindowsUiTests
     [Fact]
     public Task InstallFromSettingsWaitsForItsModalAndBusyScopeToClose() => OnUi(async host =>
     {
+        const string notes = "## Điểm mới\n\n- Cải thiện cập nhật qua LAN.";
         var directory = Temp();
         using var service = new UpdateService(directory, new Handler((request, _) =>
-            Task.FromResult(request.RequestUri!.Host == "api.github.com" ? Manifest() : Payload())));
+            Task.FromResult(request.RequestUri!.Host == "api.github.com" ? Manifest(notes) : Payload())));
         using var workspace = new NetworkWorkspace(new NetworkCatalog(new NodeOptions { DataDirectory = directory }), new WindowsStartup(directory), service);
         workspace.Show(host);
         await InSettingsAsync(workspace, Button(workspace, "Cài đặt"), async settings =>
@@ -102,6 +103,9 @@ public sealed partial class WindowsUiTests
             tabs.SelectedIndex = 1;
             Button(settings, "Kiểm tra ngay").PerformClick();
             await Until(() => Children(settings).OfType<Button>().Any(button => button.Text == "Cài đặt ngay" && button.Enabled));
+            var releaseNotes = Children(settings).OfType<RichTextBox>().Single(box => box.AccessibleName == "Bản cập nhật mới có gì?");
+            Assert.True(releaseNotes.Visible && releaseNotes.ReadOnly && !releaseNotes.DetectUrls);
+            Assert.Equal(notes, releaseNotes.Text);
             Assert.Null(workspace.PendingInstaller);
             Button(settings, "Cài đặt ngay").PerformClick();
         });
@@ -1174,9 +1178,9 @@ public sealed partial class WindowsUiTests
     private static readonly byte[] Setup = [1, 5, 9, 13];
     private static readonly string Digest = "sha256:" + FrameworkIO.Hex(FrameworkIO.Hash(Setup)).ToLowerInvariant();
     private static HttpResponseMessage Payload() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Setup) };
-    private static HttpResponseMessage Manifest() => new(HttpStatusCode.OK)
+    private static HttpResponseMessage Manifest(string? notes = null) => new(HttpStatusCode.OK)
     {
-        Content = new StringContent(JsonSerializer.Serialize(new { tag_name = "v9.12.3", draft = false, prerelease = false,
+        Content = new StringContent(JsonSerializer.Serialize(new { tag_name = "v9.12.3", draft = false, prerelease = false, body = notes,
             assets = new[] { new { name = UpdateService.AssetName, state = "uploaded", size = Setup.Length, digest = Digest,
                 browser_download_url = "https://github.com/dattiphu2022/LanChat/releases/download/v9.12.3/" + UpdateService.AssetName } } }))
     };

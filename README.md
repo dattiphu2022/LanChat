@@ -1,6 +1,6 @@
 # LanChat · Chat nội bộ cho Windows
 
-**Phiên bản 1.2.16** · Windows 10/11 x64 · .NET Framework 4.8
+**Phiên bản 1.2.17** · Windows 10/11 x64 · .NET Framework 4.8
 
 Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các máy Windows trên mạng LAN. Tin nhắn và tệp được mã hóa đầu cuối. Dữ liệu được lưu trong SQLite trên từng máy.
 

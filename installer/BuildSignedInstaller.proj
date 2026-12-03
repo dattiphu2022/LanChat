@@ -18,5 +18,7 @@
     <Exec Command="&quot;$(SigningTool)&quot; verify --thumbprint $(LanChatSigningThumbprint) &quot;$(PayloadDirectory)/LanChat.WinForms.exe&quot;" />
     <Exec Command="&quot;$(InnoSetupCompiler)&quot; &quot;/DPublishDir=$(PayloadDirectory)&quot; /DAppVersion=$(ReleaseVersion) /DSetupOutputName=LanChat-Setup-Windows-x64 &quot;/O$(ReleaseDirectory)/installer&quot; /DLanChatDevelopmentSigning &quot;/SLanChatDevelopment=$q$(SigningTool)$q sign --thumbprint $(LanChatSigningThumbprint) $f&quot; &quot;$(MSBuildThisFileDirectory)LanChat.iss&quot;" />
     <Exec Command="&quot;$(SigningTool)&quot; verify --thumbprint $(LanChatSigningThumbprint) &quot;$(ReleaseDirectory)/installer/LanChat-Setup-Windows-x64.exe&quot;" />
+    <Copy SourceFiles="$(PayloadDirectory)/release_note.md" DestinationFolder="$(ReleaseDirectory)/installer"
+          Condition="Exists('$(PayloadDirectory)/release_note.md')" />
   </Target>
 </Project>

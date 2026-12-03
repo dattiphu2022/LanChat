@@ -7,11 +7,12 @@ using LanChat.Infrastructure;
 
 namespace LanChat.WinForms;
 
-internal sealed record UpdateRelease(string Tag, long Size, string Digest, string SourceKey = "github")
+internal sealed record UpdateRelease(string Tag, long Size, string Digest, string SourceKey = "github", string? ReleaseNotes = null)
 {
     public string Version => Tag.Substring(1);
     public UpdatePackage Package => new(Tag, Size, Digest);
-    public static UpdateRelease From(UpdatePackage package, string key) => new(package.Tag, package.Size, package.Digest, key);
+    public static UpdateRelease From(UpdatePackage package, string key, string? releaseNotes) =>
+        new(package.Tag, package.Size, package.Digest, key, UpdateReleaseNotes.Normalize(releaseNotes));
 }
 internal sealed record UpdateCheck(UpdateRelease? Release, string Message);
 internal sealed class VerifiedInstaller(string path, FileStream lockedFile) : IDisposable

@@ -16,14 +16,30 @@ public sealed record UpdatePackage(string Tag, long Size, string Digest)
     }
 }
 
-public sealed record SignedUpdateManifest(UpdatePackage Package, Guid PublisherNodeId, string? Signature = null);
-public sealed record UpdateInfoRequest(NodeInfoDto Caller);
+public static class UpdateReleaseNotes
+{
+    public const string FileName = "release_note.md";
+    public const int MaxLength = 16 * 1024;
+
+    public static string? Normalize(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = text!.Trim();
+        if (text.Length <= MaxLength) return text;
+        var length = char.IsHighSurrogate(text[MaxLength - 1]) ? MaxLength - 1 : MaxLength;
+        return text.Substring(0, length).TrimEnd();
+    }
+}
+
+public sealed record SignedUpdateManifest(UpdatePackage Package, Guid PublisherNodeId, string? Signature = null, string? ReleaseNotes = null);
+public sealed record UpdateInfoRequest(NodeInfoDto Caller, bool IncludeReleaseNotes = false);
 public sealed record UpdateDownloadRequest(NodeInfoDto Caller, string PackageId);
 public sealed record UpdateReply(SignedUpdateManifest? Manifest = null, string? Error = null);
 
 public interface IUpdatePackageProvider
 {
     UpdatePackage? GetPackage(Guid networkId);
+    string? GetReleaseNotes(UpdatePackage package);
     Stream OpenPackage(Guid networkId, string packageId);
 }
 

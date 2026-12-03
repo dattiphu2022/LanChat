@@ -11,10 +11,13 @@ namespace LanChat.Tests;
 public sealed class LanUpdateTests
 {
     private static string Temp() { var p = Path.Combine(Path.GetTempPath(), "LanChat.UpdateTests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(p); return p; }
-    private static async Task<UpdatePackage> Import(LocalUpdatePackages packages, string contents = "installer", string version = "v9.12.3")
+    private static async Task<UpdatePackage> Import(LocalUpdatePackages packages, string contents = "installer", string version = "v9.12.3",
+        string? notes = null)
     {
         packages.InspectForTesting = _ => version;
-        var source = Path.Combine(Temp(), "LanChat.test.setup.exe"); File.WriteAllText(source, contents);
+        var directory = Temp();
+        var source = Path.Combine(directory, "LanChat.test.setup.exe"); File.WriteAllText(source, contents);
+        if (notes is not null) File.WriteAllText(Path.Combine(directory, UpdateReleaseNotes.FileName), notes);
         return await packages.ImportAsync(source);
     }
     private static PeerEndpoint Peer(TestNode node, NodeIdentity identity) => new(identity.NodeId, "127.0.0.1", node.Options.ServicePort);
@@ -22,16 +25,26 @@ public sealed class LanUpdateTests
     [Fact]
     public async Task LanUsesPinnedIdentitySignedManifestAndSharedCacheWithoutHttp()
     {
+        const string notes = "## Điểm mới\n\n- Cải thiện chuyển tiếp.";
         var cluster = Guid.NewGuid(); var secret = FrameworkIO.RandomBytes(32); var directory = Temp(); var packages = new LocalUpdatePackages(directory);
-        var package = await Import(packages); packages.Configure(package, [cluster]);
+        var package = await Import(packages, notes: notes); packages.Configure(package, [cluster]);
+        Assert.Equal(notes, new LocalUpdatePackages(directory).GetReleaseNotes(package));
         await using var source = new TestNode(cluster, secret, "Source", updatePackages: packages); await source.InitializeAsync(true);
         await using var receiver = new TestNode(cluster, secret, "Receiver"); await receiver.InitializeAsync(true);
         var identity = await source.Store.GetIdentityAsync(); var peer = Peer(source, identity);
         var client = receiver.Host.Services.GetRequiredService<ILanUpdateClient>();
-        var manifest = await client.CheckAsync(peer); Assert.Equal(package, manifest.Package); Assert.NotNull(manifest.Signature);
+        var manifest = await client.CheckAsync(peer); Assert.Equal(package, manifest.Package); Assert.Equal(notes, manifest.ReleaseNotes);
+        var store = receiver.Host.Services.GetRequiredService<ChatStore>();
+        Assert.Throws<InvalidDataException>(() => store.VerifyUpdate(manifest with { ReleaseNotes = "Đã sửa" }, identity.NodeId, default));
+        var transport = receiver.Host.Services.GetRequiredService<PeerTransport>();
+        var legacy = (await transport.CallAsync<UpdateReply>(peer, "UpdateInfo", new { Caller = await store.GetNodeInfoAsync() }, default)).Manifest!;
+        Assert.Null(legacy.ReleaseNotes);
+        DeviceIdentity.Verify(cluster, "update-package", new { legacy.Package, legacy.PublisherNodeId, Signature = (string?)null },
+            (await source.Store.GetNodeInfoAsync()).DeviceKeys, legacy.Signature);
         using var updates = new UpdateService(Temp(), new NoHttp()); updates.ResolveNetwork = id => id == cluster ? receiver.Host.Services : null;
         await updates.ConfigureAsync(new(UpdateSourceKind.Lan, cluster, identity.NodeId, peer.Address, peer.Port, "Source"), default);
         var release = (await updates.CheckAsync(true, default)).Release; Assert.NotNull(release);
+        Assert.Equal(notes, release.ReleaseNotes);
         using (var setup = await updates.DownloadAsync(release!, new Progress<long>(), default)) Assert.Equal("installer", File.ReadAllText(setup.Path));
         await source.Host.StopAsync();
         using var offline = await updates.DownloadAsync(release!, new Progress<long>(), default); Assert.Equal("installer", File.ReadAllText(offline.Path));

@@ -20,7 +20,7 @@ if ($PublicRelease) {
 }
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish thất bại ($LASTEXITCODE)." }
-foreach ($name in @('LanChat.WinForms.exe', 'LanChat.WinForms.exe.config', 'Microsoft.Data.Sqlite.dll', 'e_sqlite3.dll', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
+foreach ($name in @('LanChat.WinForms.exe', 'LanChat.WinForms.exe.config', 'Microsoft.Data.Sqlite.dll', 'e_sqlite3.dll', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'release_note.md')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)) { throw "Thiếu tệp $name." }
 }
 if ($PublicRelease) {
@@ -58,6 +58,7 @@ if ($PublicRelease) {
         & $signer verify --thumbprint $thumbprint (Join-Path $installerDirectory "$setupName.exe")
         if ($LASTEXITCODE -ne 0) { throw 'Installer signature verification failed; do not publish.' }
     }
+    Copy-Item -LiteralPath (Join-Path $stage 'release_note.md') -Destination $installerDirectory -Force
     Write-Output (Join-Path $installerDirectory "$setupName.exe")
     return
 }
