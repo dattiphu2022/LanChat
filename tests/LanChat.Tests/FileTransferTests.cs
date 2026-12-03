@@ -213,6 +213,95 @@ public sealed class FileTransferTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ForwardedAttachmentDownloadsThroughRelayWithoutGivingItTheFileKey(bool folder)
+    {
+        var cluster = Guid.NewGuid(); var secret = FrameworkIO.RandomBytes(32);
+        await using var original = new TestNode(cluster, secret, "Original");
+        await using var forwarder = new TestNode(cluster, secret, "Forwarder");
+        await using var relay = new TestNode(cluster, secret, "Relay");
+        await using var recipient = new TestNode(cluster, secret, "Recipient");
+        await original.InitializeAsync(true); await forwarder.InitializeAsync();
+        await relay.InitializeAsync(); await recipient.InitializeAsync();
+
+        var originalInfo = await original.Store.GetNodeInfoAsync();
+        var forwarderInfo = await forwarder.Store.GetNodeInfoAsync();
+        var relayInfo = await relay.Store.GetNodeInfoAsync();
+        var recipientInfo = await recipient.Store.GetNodeInfoAsync();
+        await original.Store.RememberPeerAsync(forwarderInfo, "127.0.0.1");
+        await forwarder.Store.RememberPeerAsync(originalInfo, "127.0.0.1");
+        await forwarder.Store.RememberPeerAsync(recipientInfo, "127.0.0.1");
+        await relay.Store.RememberPeerAsync(forwarderInfo, "127.0.0.1");
+        await recipient.Store.RememberPeerAsync(relayInfo, "127.0.0.1");
+        await recipient.Store.RememberPeerAsync(originalInfo, "127.0.0.1");
+        await recipient.Store.RememberPeerAsync(forwarderInfo, "127.0.0.1");
+        var recipientFaults = recipient.Host.Services.GetRequiredService<FaultInjection>();
+        lock (recipientFaults.BlockedNodes) recipientFaults.BlockedNodes.UnionWith([originalInfo.NodeId, forwarderInfo.NodeId]);
+
+        var sourceDirectory = Path.Combine(Path.GetDirectoryName(original.Options.DataDirectory)!, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(sourceDirectory, "Rỗng"));
+        var data = FrameworkIO.RandomBytes(192 * 1024 + 17);
+        var source = Path.Combine(sourceDirectory, "Báo cáo.txt");
+        await FrameworkIO.WriteBytesAsync(source, data);
+        await FrameworkIO.WriteBytesAsync(Path.Combine(sourceDirectory, "Trống.txt"), []);
+        var attachment = folder ? await Files(original).ImportFolderAsync(sourceDirectory) : await Files(original).ImportLocalAsync(source);
+        var originalStore = original.Host.Services.GetRequiredService<IDistributedStore>();
+        var forwarderStore = forwarder.Host.Services.GetRequiredService<IDistributedStore>();
+        var originalConversation = await original.Store.OpenDirectAsync(forwarderInfo.User.Id);
+        var message = await originalStore.SendToConversationAsync(originalConversation, "", attachments: [attachment]);
+        await forwarderStore.ImportEventsAsync(await originalStore.GetEventRangeAsync(new(originalInfo.NodeId, 0)));
+        var destination = await forwarder.Store.OpenDirectAsync(recipientInfo.User.Id);
+        var forwarded = await forwarder.Host.Services.GetRequiredService<IChatService>().ForwardAsync(message.Id, destination);
+        await original.Host.StopAsync();
+
+        var relayStore = relay.Host.Services.GetRequiredService<ChatStore>();
+        await relayStore.ImportEventsAsync(await forwarderStore.GetEventRangeAsync(new(forwarderInfo.NodeId, 0)));
+        await relay.Host.StartAsync();
+        var recipientStore = recipient.Host.Services.GetRequiredService<IDistributedStore>();
+        var events = await recipient.Host.Services.GetRequiredService<IClusterTransport>().CallAsync<EventBatch>(
+            new(relayInfo.NodeId, "127.0.0.1", relayInfo.ServicePort), "EventRange", new EventRangeRequest(forwarderInfo.NodeId, 0), default);
+        await recipientStore.ImportEventsAsync(events);
+        var copy = Assert.Single((await recipientStore.GetMessageDetailsAsync(forwarded.Id)).Attachments);
+        await Assert.ThrowsAsync<IOException>(() => Files(recipient).PrepareOpenAsync(copy));
+
+        await forwarder.Host.StartAsync();
+        using var cancel = new CancellationTokenSource();
+        var progress = new CaptureProgress(p => { if (p.Phase == AttachmentPhase.Downloading && p.Completed > 0) cancel.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Files(recipient).PrepareOpenAsync(copy, progress, cancel.Token));
+        Assert.Empty(Directory.GetFiles(Path.Combine(recipient.Options.DataDirectory, "Attachments"), "*.part", SearchOption.AllDirectories));
+
+        var opened = await Files(recipient).PrepareOpenAsync(copy);
+        Assert.Equal(data, await FrameworkIO.ReadBytesAsync(folder ? Path.Combine(opened, "Báo cáo.txt") : opened));
+        if (folder)
+        {
+            Assert.Empty(await FrameworkIO.ReadBytesAsync(Path.Combine(opened, "Trống.txt")));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(opened, "Rỗng")));
+        }
+        Assert.Empty(await relayStore.GetAttachmentsAsync());
+        Assert.Null(relayStore.FindFileKey(FileTransferCrypto.TransferId(Convert.FromBase64String(copy.FileKey!)), default));
+        Assert.False(Directory.Exists(Path.Combine(relay.Options.DataDirectory, "Attachments")));
+    }
+
+    [Fact]
+    public async Task DownloadUsesKnownAlternateAddressWhenPreferredRouteIsUnavailable()
+    {
+        var cluster = Guid.NewGuid(); var secret = FrameworkIO.RandomBytes(32);
+        await using var sender = new TestNode(cluster, secret, "Sender");
+        await using var recipient = new TestNode(cluster, secret, "Recipient");
+        await sender.InitializeAsync(true); await recipient.InitializeAsync();
+        var peer = await sender.Store.GetNodeInfoAsync();
+        await recipient.Store.RememberPeerAsync(peer, "127.0.0.1");
+        using (var db = recipient.Host.Services.GetRequiredService<ChatDatabase>().Open())
+            db.Execute("UPDATE PeerNodes SET ServicePort=$0 WHERE NodeId=$1", TestNode.FreeTcpPort(), peer.NodeId);
+        var source = Path.Combine(sender.Options.DataDirectory, "report.txt");
+        await FrameworkIO.WriteTextAsync(source, "original");
+        var file = await Files(sender).ImportLocalAsync(source);
+
+        Assert.Equal("original", await FrameworkIO.ReadTextAsync(await Files(recipient).DownloadAsync(file)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ForwardingWaitsForFileAndFolderDataAndDoesNotSendWhenUnavailable(bool folder)
     {
         await AssertForwardedAttachmentAvailableAsync(folder, prepared: false);

@@ -430,6 +430,11 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                     case "ConsensusStatus": response = await services.GetRequiredService<IConsensusService>().GetStatusAsync(timeout.Token); break;
                     case "ControlProposal": response = await services.GetRequiredService<ConsensusService>().ProposeRemoteAsync(WireProtocol.Payload<ControlCommand>(request), request.SourceNodeId, timeout.Token); break;
                     case "PairGroupCreate": response = await services.GetRequiredService<ConsensusService>().SavePairGroupAsync(WireProtocol.Payload<ControlCommand>(request), request.SourceNodeId, timeout.Token); break;
+                    case "FileRelay":
+                        timeout.CancelAfter(TimeSpan.FromMinutes(30));
+                        await services.GetRequiredService<PeerFileTransferService>().RelayFileAsync(WireProtocol.Payload<FileRelayRequest>(request),
+                            request.SourceNodeId, stream, localNodeId, request.RequestId, timeout.Token);
+                        return;
                     case "FileDownload":
                         timeout.CancelAfter(TimeSpan.FromMinutes(30));
                         var transfer = store.FindFileKey(WireProtocol.Payload<FileRequest>(request).TransferId, timeout.Token);

@@ -87,6 +87,20 @@ internal static class FileTransferCrypto
         finally { Array.Clear(sessionKey, 0, sessionKey.Length); Array.Clear(clear, 0, clear.Length); }
     }
 
+    internal static async Task RelayAsync(Stream source, Stream destination, long length, Action abort, CancellationToken ct)
+    {
+        var chunks = Math.Max(1, (length + ChunkBytes - 1) / ChunkBytes);
+        var remaining = SaltBytes + length + chunks * TagBytes;
+        var buffer = new byte[ChunkBytes];
+        while (remaining > 0)
+        {
+            var count = (int)Math.Min(remaining, buffer.Length);
+            await ReadFromNetworkAsync(source, buffer, count, abort, ct).ConfigureAwait(false);
+            await destination.WriteAsync(buffer, 0, count, ct).ConfigureAwait(false);
+            remaining -= count;
+        }
+    }
+
     private static async Task ReadFromNetworkAsync(Stream stream, byte[] buffer, int length, Action abort, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);

@@ -8,7 +8,7 @@ Cài Inno Setup 6.3 trở lên trên máy build. Bộ cài chạy theo tài kho�
 2. Mở `LanChat.sln`. Trong **Solution Explorer**, nhấp phải project **LanChat.WinForms → Publish**.
 3. Chọn profile **PublicRelease** và bấm **Publish**. Chờ thông báo `Public publish ready` trong **Output**.
 4. Mở [LanChat.Public.iss](LanChat.Public.iss) trong Inno Setup Compiler. Chọn **Build → Compile** để tạo `artifacts/public-release/installer/LanChat-Setup-Windows-x64.exe`.
-5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.15`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
+5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.16`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
 
 Profile **PublicRelease** kiểm tra tài nguyên và tệp cấp mã mạng trước khi chuẩn bị bộ cài. `LanChat.Public.iss` lấy phiên bản và đường dẫn ứng dụng từ lần publish công khai thành công gần nhất. Với bản cập nhật, tăng phiên bản trong code rồi lặp lại Publish, Compile và tải EXE lên một tag mới.
 

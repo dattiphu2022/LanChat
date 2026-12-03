@@ -109,6 +109,7 @@ public interface IConsensusService
 public enum AttachmentPhase { Waiting, Connecting, Downloading, Verifying, Preparing, Saving, Launching }
 public sealed record FileProgress(long Completed, long Total, AttachmentPhase Phase = AttachmentPhase.Downloading);
 public sealed record FileRequest(string TransferId);
+public sealed record FileRelayRequest(string TransferId, long Length);
 public sealed record FileAvailability(bool Available, long Length);
 public sealed record LocalAttachmentLocation(string Path, bool UserSelected, bool Exists);
 public sealed class LocalAttachmentMissingException(string path)
