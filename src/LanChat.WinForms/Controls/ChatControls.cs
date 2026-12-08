@@ -1228,6 +1228,7 @@ public sealed partial class ChatInputControl : UserControl
 
 public sealed class ChatViewControl : UserControl
 {
+    internal SharedFoldersPanel SharedFolders { get; } = new();
     private readonly PersonNameLabel _title = Theme.NameLabel("Chào mừng đến LanChat", 14, true);
     private readonly Label _subtitle = Theme.Label("Chọn một người trong mạng nội bộ để bắt đầu trò chuyện.");
     private readonly MessageListControl _messages = new();
@@ -1268,7 +1269,7 @@ public sealed class ChatViewControl : UserControl
     public ChatViewControl()
     {
         Dock = DockStyle.Fill;
-        var layout = Theme.Stack(7);
+        var layout = Theme.Stack(8);
         var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = Padding.Empty };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -1355,19 +1356,22 @@ public sealed class ChatViewControl : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, ChatInputControl.BaseHeight));
         _title.Padding = new Padding(10, 4, 0, 0); _subtitle.Padding = new Padding(10, 0, 0, 0); _subtitle.ForeColor = Theme.Muted;
         _title.AutoSize = false; _title.AutoEllipsis = true; _subtitle.AutoSize = false; _subtitle.AutoEllipsis = true;
-        layout.Controls.Add(header, 0, 0); layout.Controls.Add(_subtitle, 0, 1); layout.Controls.Add(_selectionBar, 0, 2);
-        layout.Controls.Add(_older, 0, 3); layout.Controls.Add(history, 0, 4); layout.Controls.Add(_new, 0, 5); layout.Controls.Add(_input, 0, 6);
+        layout.Controls.Add(header, 0, 0); layout.Controls.Add(_subtitle, 0, 1); layout.Controls.Add(SharedFolders, 0, 2);
+        layout.Controls.Add(_selectionBar, 0, 3); layout.Controls.Add(_older, 0, 4); layout.Controls.Add(history, 0, 5);
+        layout.Controls.Add(_new, 0, 6); layout.Controls.Add(_input, 0, 7);
         Controls.Add(layout); _input.SendRequested += async text => { if (SendRequested is not null) await SendRequested(text); };
         _input.DraftFilesChanged += () => DraftFilesChanged?.Invoke();
         var requestedInputHeight = ChatInputControl.BaseHeight;
         void FitComposer()
         {
             var headerHeight = (int)(layout.RowStyles[0].Height + layout.RowStyles[1].Height);
+            if (SharedFolders.Visible) headerHeight += SharedFolders.Height;
             if (_older.Visible) headerHeight += _older.PreferredHeight + _older.Margin.Vertical;
             if (_selectionBar.Visible) headerHeight += _selectionBar.Height + _selectionBar.Margin.Vertical;
 
@@ -1378,10 +1382,11 @@ public sealed class ChatViewControl : UserControl
             var minimum = this.ScalePixels(_input.MinimumHeight);
             var limit = Math.Max(minimum, (int)(available * .45));
             var height = Math.Min(preferred, Math.Min(available, limit));
-            if (layout.RowStyles[6].Height != height) layout.RowStyles[6].Height = height;
+            if (layout.RowStyles[7].Height != height) layout.RowStyles[7].Height = height;
         }
         _input.HeightRequested += height => { requestedInputHeight = height; FitComposer(); };
         layout.SizeChanged += (_, _) => FitComposer();
+        SharedFolders.SizeChanged += (_, _) => FitComposer();
         _older.VisibleChanged += (_, _) => FitComposer();
         _new.VisibleChanged += (_, _) => FitComposer();
         _selectionBar.VisibleChanged += (_, _) => FitComposer(); _selectionBar.SizeChanged += (_, _) => FitComposer();

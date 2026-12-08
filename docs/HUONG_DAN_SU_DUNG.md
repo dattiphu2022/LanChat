@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng LanChat
 
-**LanChat 1.2.17** · Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến.
+**LanChat 1.2.18** · Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến.
 
 [Thiết lập](#cài-đặt-và-kết-nối-lần-đầu) · [Nhắn tin](#nhắn-tin-riêng-và-theo-nhóm) · [Gửi ảnh và tệp](#gửi-ảnh-tệp-và-thư-mục) · [Cập nhật](#cập-nhật-và-thoát-ứng-dụng)
 

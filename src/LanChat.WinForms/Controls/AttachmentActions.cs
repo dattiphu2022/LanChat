@@ -277,7 +277,7 @@ internal sealed class AttachmentActions : IDisposable
             (Environment.GetEnvironmentVariable("PATHEXT")?.Split(';').Contains(extension, StringComparer.OrdinalIgnoreCase) ?? false);
     }
 
-    private static Task LaunchAsync(string path, bool openFolder)
+    internal static Task LaunchAsync(string path, bool openFolder)
     {
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>

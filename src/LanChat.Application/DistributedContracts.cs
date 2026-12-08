@@ -6,7 +6,10 @@ public sealed record EventDto(Guid Id, Guid OriginNodeId, long OriginSequence, G
     Guid? ConversationId, ReplicationEventType Type, string PayloadJson, long PhysicalTicks, int LogicalCounter, long CreatedAtTicks, string Signature,
     DevicePublicKeys? DeviceKeys = null);
 public sealed record MessageContent(ChatMessageDto Message, UserProfileDto Sender, UserProfileDto? Recipient,
-    Guid? ReplyToMessageId = null, Guid? ForwardedFromMessageId = null, AttachmentDto[]? Attachments = null, Guid[]? Audience = null, MessageMention[]? Mentions = null);
+    Guid? ReplyToMessageId = null, Guid? ForwardedFromMessageId = null, AttachmentDto[]? Attachments = null, Guid[]? Audience = null, MessageMention[]? Mentions = null)
+{
+    public SharedFolderChange? SharedFolder { get; init; }
+}
 public sealed record MessageEdit(string Text, MessageMention[]? Mentions = null);
 public sealed record ReactionChange(string Emoji, bool Active);
 public sealed record ReceiptChange(bool IsRead, long ReceivedAtTicks);

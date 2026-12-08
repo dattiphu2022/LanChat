@@ -1,6 +1,6 @@
 # LanChat · Chat nội bộ cho Windows
 
-**Phiên bản 1.2.17** · Windows 10/11 x64 · .NET Framework 4.8
+**Phiên bản 1.2.18** · Windows 10/11 x64 · .NET Framework 4.8
 
 Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các máy Windows trên mạng LAN. Tin nhắn và tệp được mã hóa đầu cuối. Dữ liệu được lưu trong SQLite trên từng máy.
 
@@ -37,6 +37,7 @@ Mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc
 - Dùng **Dán ảnh**, chụp vùng màn hình hoặc kéo tệp vào ô soạn tin. Chọn chế độ chụp **ẩn LanChat** hoặc **có LanChat**, rồi kéo để khoanh vùng. Nhấn **Esc** để hủy.
 - Nội dung nhập cùng ảnh là chú thích chung cho lần gửi. Bấm ảnh để mở khung xem lớn. Dùng **Trước/Sau** hoặc phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và **Esc** để đóng.
 - Bấm **Thêm thư mục** cạnh ô soạn để chọn thư mục từ Windows. Mỗi thư mục có thể chứa tối đa 10.000 mục và 20 GB dữ liệu. Khi gửi hoặc nhận tin, ảnh, tệp và toàn bộ nội dung thư mục tự tải về nền và được kiểm tra SHA-256. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy.
+- Trong chat riêng, dùng **Các thư mục luôn được chia sẻ** để cấp quyền chỉ đọc cho người đang trò chuyện. Bấm **Mở** để cập nhật bản sao Chỉ đọc trên máy nhận. Khi chưa cập nhật được, LanChat kiểm tra bản cục bộ và báo nếu bản đó đã thay đổi hoặc chưa thể xác minh. **Ghim** đặt thư mục dưới tiêu đề chat trên máy này. Chủ thư mục có thể **Ngừng chia sẻ** từ danh sách.
 - **Mở** và **Mở thư mục** dùng vị trí đang làm việc, kể cả sau khi khởi động lại. Với tệp thực thi như `.exe`, `.cmd` hoặc `.msi`, **Mở** chỉ mở thư mục chứa tệp. Bạn tự chạy tệp trong File Explorer.
 - Bấm **Lưu về máy** cạnh đính kèm để chọn nơi lưu bản đang làm việc, gồm các chỉnh sửa cục bộ. Dùng **Lưu tất cả đính kèm của tin…** trong menu tin nhắn hoặc **Lưu tất cả ảnh của tin…** trong khung xem ảnh.
 

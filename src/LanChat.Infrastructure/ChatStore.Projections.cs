@@ -48,6 +48,7 @@ public sealed partial class ChatStore
             foreach (var user in new[] { source.SenderUserId, source.RecipientUserId })
                 if (!db.Exists<ConversationMember>("ConversationId=$0 AND UserId=$1", source.ConversationId, user))
                     db.Insert(new ConversationMember { Id = LanChat.Domain.AppIdentity.NewId(), ConversationId = source.ConversationId, UserId = user });
+        ProjectSharedFolder(db, local, content);
         var m = db.One<Message>("Id=$0", entityId);
         if (m is null)
         {

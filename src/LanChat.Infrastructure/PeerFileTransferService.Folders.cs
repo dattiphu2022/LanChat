@@ -5,9 +5,9 @@ namespace LanChat.Infrastructure;
 
 public sealed partial class PeerFileTransferService
 {
-    private const int MaxFolderEntries = 10_000;
-    private const int MaxManifestBytes = 16 * 1024 * 1024;
-    private const long MaxFolderBytes = 20L * 1024 * 1024 * 1024;
+    internal const int MaxFolderEntries = 10_000;
+    internal const int MaxManifestBytes = 16 * 1024 * 1024;
+    internal const long MaxFolderBytes = 20L * 1024 * 1024 * 1024;
 
     public Task<AttachmentDto> ImportFolderAsync(string path, IProgress<string>? progress = null, CancellationToken ct = default) =>
         Task.Run(() => SnapshotFolderAsync(path, progress, ct), ct);
@@ -210,14 +210,14 @@ public sealed partial class PeerFileTransferService
             throw new InvalidDataException("Thiếu đường dẫn thư mục cha.");
     }
 
-    private static void ValidateRelativePath(string path)
+    internal static void ValidateRelativePath(string path)
     {
         if (string.IsNullOrEmpty(path) || path.Length > 1024)
             throw new InvalidDataException("Đường dẫn trong thư mục không hợp lệ.");
         foreach (var segment in path.Split('/')) ValidateFolderSegment(segment);
     }
 
-    private static void ValidateFolderSegment(string name)
+    internal static void ValidateFolderSegment(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 255 || name.EndsWith(".", StringComparison.Ordinal) ||
             name.EndsWith(" ", StringComparison.Ordinal) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Contains('/') || name.Contains('\\'))

@@ -11,7 +11,7 @@ namespace LanChat.WinForms.Forms;
 public sealed partial class MainForm
 {
     // Explicit debug-only integration harness: uses two separate processes and isolated data directories.
-    internal async Task VerifyUiAsync(string reportPath, UpdateService? updates = null, bool legacyPeer = false, bool legacyMentions = false)
+    internal async Task VerifyUiAsync(string reportPath, UpdateService? updates = null, bool legacyPeer = false, bool legacyMentions = false, int sharedFolders = 0)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(110));
         var captures = new List<string>();
@@ -49,6 +49,25 @@ public sealed partial class MainForm
                 throw new InvalidOperationException("Đơn vị chưa được định dạng đúng trong danh bạ.");
             var conversation = await _store.OpenDirectAsync(other.UserId, deadline.Token);
             await SelectConversationAsync(conversation);
+            if (sharedFolders != 0)
+            {
+                var groupId = sharedFolders == 1
+                    ? await CreateSharedFolderVerificationGroupAsync(profile.Id, other.UserId, firstInstance, deadline.Token)
+                    : Guid.Empty;
+                await VerifySharedFoldersAsync(conversation, groupId, firstInstance, sharedFolders == 2, reportPath, deadline.Token);
+                var folderIdentity = await _store.GetIdentityAsync(deadline.Token);
+                await FrameworkIO.WriteTextAsync(reportPath, JsonSerializer.Serialize(new
+                {
+                    Success = true, folderIdentity.NodeId, folderIdentity.UserId, GroupId = groupId, VerifiedSharedFolders = true,
+                    VerifiedLegacyFolderNotice = sharedFolders == 2
+                }), deadline.Token);
+                if (sharedFolders == 1)
+                {
+                    var partner = Path.Combine(Path.GetDirectoryName(reportPath)!, firstInstance ? "B.json" : "A.json");
+                    while (!File.Exists(partner)) await Task.Delay(100, deadline.Token);
+                }
+                return;
+            }
             var text = $"Xin chào từ {profile.DisplayName} 👋\nTin nhắn nhiều dòng qua TCP, không có server riêng.";
             await _chat.SubmitForVerificationAsync(text);
             IReadOnlyList<Domain.Message> messages;

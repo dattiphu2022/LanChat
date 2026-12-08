@@ -116,6 +116,9 @@ public static class ServiceRegistration
         builder.Services.AddSingleton<IUpdatePackageProvider, NoUpdatePackages>();
         builder.Services.AddSingleton<ILanUpdateClient, LanUpdateClient>();
         builder.Services.AddSingleton<IFileTransferService>(x => x.GetRequiredService<PeerFileTransferService>());
+        builder.Services.AddSingleton<SharedFolderService>();
+        builder.Services.AddSingleton<ISharedFolderService>(x => x.GetRequiredService<SharedFolderService>());
+        builder.Services.AddHostedService<SharedFolderMaintenance>();
         builder.Services.AddSingleton<LanScanner>();
         builder.Services.AddSingleton<ILanScanner>(x => x.GetRequiredService<LanScanner>());
         builder.Services.AddHostedService<PeerConnectionManager>();

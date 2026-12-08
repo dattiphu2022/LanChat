@@ -97,6 +97,7 @@ internal static class Program
         string? verificationUpdate = null;
         var verificationLegacy = false;
         var verificationLegacyMentions = false;
+        var verificationSharedFolders = 0;
 #endif
         var startup = false;
         for (var i = 0; i < args.Length; i++)
@@ -115,6 +116,8 @@ internal static class Program
                 case "--verify-update-package": verificationUpdate = Path.GetFullPath(Value()); break;
                 case "--verify-legacy-peer": verificationLegacy = true; break;
                 case "--verify-legacy-mentions": verificationLegacyMentions = true; break;
+                case "--verify-shared-folders": verificationSharedFolders = 1; break;
+                case "--verify-shared-folders-legacy": verificationSharedFolders = 2; break;
 #endif
                 default: throw new ArgumentException("Tham số không hỗ trợ: " + args[i]);
             }
@@ -143,7 +146,7 @@ internal static class Program
 #if DEBUG
         if (verification is not null)
         {
-            System.Windows.Forms.Application.Run(new VerificationStartup(options, cpuLimit, verification, verificationUpdate, verificationLegacy, verificationLegacyMentions));
+            System.Windows.Forms.Application.Run(new VerificationStartup(options, cpuLimit, verification, verificationUpdate, verificationLegacy, verificationLegacyMentions, verificationSharedFolders));
             return null;
         }
 #endif
@@ -196,7 +199,7 @@ internal static class Program
 #if DEBUG
 internal sealed class VerificationStartup : Form
 {
-    public VerificationStartup(NodeOptions options, ProcessCpuLimit cpuLimit, string report, string? updatePackage, bool legacyPeer, bool legacyMentions)
+    public VerificationStartup(NodeOptions options, ProcessCpuLimit cpuLimit, string report, string? updatePackage, bool legacyPeer, bool legacyMentions, int sharedFolders)
     {
         Shown += async (_, _) =>
         {
@@ -214,7 +217,7 @@ internal sealed class VerificationStartup : Form
                 var network = await catalog.StartAsync(catalog.Entries.Single(e => e.Primary), false, this);
                 var main = ActivatorUtilities.CreateInstance<MainForm>(network.Services);
                 main.ApplyPreferences(catalog.UiPreferences);
-                main.Shown += async (_, _) => await main.VerifyUiAsync(report, updates, legacyPeer, legacyMentions);
+                main.Shown += async (_, _) => await main.VerifyUiAsync(report, updates, legacyPeer, legacyMentions, sharedFolders);
                 main.FormClosed += async (_, _) => { try { await network.StopAsync(); } finally { updates?.Dispose(); Close(); } };
                 main.Show(); Hide();
             }

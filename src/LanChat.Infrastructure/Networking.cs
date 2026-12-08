@@ -435,6 +435,10 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                         await services.GetRequiredService<PeerFileTransferService>().RelayFileAsync(WireProtocol.Payload<FileRelayRequest>(request),
                             request.SourceNodeId, stream, localNodeId, request.RequestId, timeout.Token);
                         return;
+                    case SharedFolderService.ReadRequest:
+                        timeout.CancelAfter(TimeSpan.FromMinutes(30));
+                        await services.GetRequiredService<SharedFolderService>().ServeAsync(stream, request, localNodeId, client.Close, timeout.Token);
+                        return;
                     case "FileDownload":
                         timeout.CancelAfter(TimeSpan.FromMinutes(30));
                         var transfer = store.FindFileKey(WireProtocol.Payload<FileRequest>(request).TransferId, timeout.Token);

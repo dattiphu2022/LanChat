@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.2.17"
+  #define AppVersion "1.2.18"
 #endif
 #ifndef PublishDir
   #if FileExists("PublishDir.local.iss")

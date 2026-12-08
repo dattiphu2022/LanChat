@@ -1,4 +1,5 @@
-param([string]$OutputDirectory, [switch]$UseBroadcast, [switch]$WithLanUpdate, [string]$SecondExecutable, [switch]$ExpectLegacyPeer)
+param([string]$OutputDirectory, [switch]$UseBroadcast, [switch]$WithLanUpdate, [string]$SecondExecutable, [switch]$ExpectLegacyPeer,
+    [string]$FirstExecutable, [switch]$WithSharedFolders)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repo ('.codex-temp\two-instances-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
@@ -6,7 +7,7 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if ((Test-Path -LiteralPath $OutputDirectory) -and (Get-ChildItem -LiteralPath $OutputDirectory -Force | Select-Object -First 1)) {
     throw 'Thư mục kết quả đã có dữ liệu. Hãy chọn thư mục mới để không ghi đè cluster/database cũ.'
 }
-$exe = Join-Path $repo 'src\LanChat.WinForms\bin\Debug\net48\LanChat.WinForms.exe'
+$exe = if ($FirstExecutable) { [IO.Path]::GetFullPath($FirstExecutable) } else { Join-Path $repo 'src\LanChat.WinForms\bin\Debug\net48\LanChat.WinForms.exe' }
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Build Debug trước khi kiểm tra.' }
 if ($SecondExecutable -and -not (Test-Path -LiteralPath $SecondExecutable)) { throw 'Không tìm thấy EXE kiểm tra tương thích.' }
 if ($SecondExecutable -and $WithLanUpdate) { throw 'Kiểm tra tương thích bản cũ và kiểm tra chia sẻ LAN phải chạy riêng.' }
@@ -60,8 +61,40 @@ foreach ($entry in @(@{Name='A'; Tcp=$tcpA; Udp=$udpA; Target=$udpB}, @{Name='B'
     if (-not $UseBroadcast) { $arguments += @('--discovery-target', ('127.0.0.1:' + $entry.Target)) }
     if ($WithLanUpdate) { $arguments += @('--verify-update-package', ('"' + $fixtureExe + '"')) }
     if ($ExpectLegacyPeer -and $entry.Name -eq 'A') { $arguments += '--verify-legacy-peer' }
+    if ($WithSharedFolders) {
+        if (-not $SecondExecutable) { $arguments += '--verify-shared-folders' }
+        elseif ($entry.Name -eq 'A') { $arguments += '--verify-shared-folders-legacy' }
+    }
     $launch = if ($entry.Name -eq 'B' -and $SecondExecutable) { $SecondExecutable } else { $exe }
     $processes += Start-Process -FilePath $launch -ArgumentList $arguments -PassThru -WindowStyle Hidden
+}
+if ($WithSharedFolders) {
+    try {
+        $required = if ($SecondExecutable) { @('A') } else { @('A', 'B') }
+        $folderReports = for ($i = 0; $i -lt $required.Count; $i++) {
+            $process = $processes[$i]
+            if (-not $process.WaitForExit(120000) -or $process.ExitCode -ne 0) {
+                throw "Kiểm tra thư mục chia sẻ thất bại trên $($required[$i]). Xem kết quả trong $OutputDirectory"
+            }
+            Get-Content -LiteralPath (Join-Path $OutputDirectory ($required[$i] + '.json')) -Raw | ConvertFrom-Json
+        }
+        if (@($folderReports).Where({ -not $_.Success -or -not $_.VerifiedSharedFolders }).Count -gt 0) {
+            throw 'Chưa kiểm tra xong thao tác thư mục chia sẻ.'
+        }
+        if ($SecondExecutable -and -not $folderReports[0].VerifiedLegacyFolderNotice) {
+            throw 'Chưa nhận xác nhận thông báo của máy cũ.'
+        }
+        if (-not $SecondExecutable -and ($folderReports[0].NodeId -eq $folderReports[1].NodeId -or
+            $folderReports[0].GroupId -ne $folderReports[1].GroupId)) {
+            throw 'Hai tiến trình không có định danh hoặc phạm vi nhóm đúng.'
+        }
+        Write-Output "PASS: kiểm tra thư mục luôn được chia sẻ. Kết quả: $OutputDirectory"
+    } finally {
+        foreach ($process in $processes) {
+            if (-not $process.HasExited) { Stop-Process -InputObject $process; $process.WaitForExit() }
+        }
+    }
+    return
 }
 foreach ($process in $processes) {
     if (-not $process.WaitForExit(120000)) { throw "Instance $($process.Id) chưa thoát; kiểm tra cửa sổ lỗi. Script không tự tắt tiến trình." }

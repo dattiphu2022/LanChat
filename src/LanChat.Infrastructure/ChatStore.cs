@@ -21,6 +21,7 @@ public sealed partial class ChatStore(ChatDatabase database, NodeOptions options
             db.Begin();
             var result = await action(db).ConfigureAwait(false);
             db.Commit();
+            if (db.SharedFolderCleanupRequested) RequestSharedFolderCleanup();
             if (db.ControlLogChanged) Interlocked.Increment(ref _controlLogRevision);
             if (db.ContentChanged) Interlocked.Increment(ref _revision);
             if (db.PresenceChanged) Interlocked.Increment(ref _presenceRevision);

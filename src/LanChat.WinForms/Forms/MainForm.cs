@@ -118,6 +118,7 @@ public sealed partial class MainForm : DpiForm
         _store = store; _scanner = scanner; _services = services; _health = health;
         _images = images; _chat.ConfigureImages(images);
         _attachmentActions = new AttachmentActions(Files); _chat.ConfigureAttachments(_attachmentActions);
+        ConfigureSharedFolders();
         _info.ConfigureAttachments(_attachmentActions);
         _draftImages = new DraftImageStore(services.GetRequiredService<NodeOptions>().DataDirectory);
         _chat.ConfigureDraftImages(_draftImages, _lifetime.Token);
@@ -345,6 +346,7 @@ public sealed partial class MainForm : DpiForm
         { ShowPeople(false, showList: false); _chat.FocusComposer(); return; }
         if (_activeConversation != id)
         {
+            ClearSharedFolders();
             _historyRead?.Cancel(); _historyRead?.Dispose();
             _historyRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             if (_activeConversation is Guid old && _chat.Draft() is { HasContent: true } previousDraft) _drafts[old] = previousDraft;
@@ -373,6 +375,7 @@ public sealed partial class MainForm : DpiForm
 
     private void ClearActiveConversation()
     {
+        ClearSharedFolders();
         _historyRead?.Cancel(); _historyRead?.Dispose(); _historyRead = null;
         _activeConversation = _boundConversation = _searchAnchor = null;
         _historyRequest++;
@@ -461,6 +464,7 @@ public sealed partial class MainForm : DpiForm
                 else
                 {
                     _chat.SelectConversation(new PersonName(current.DisplayName, current.Department), current.Presence == PresenceStatus.Online, current.Kind == ConversationKind.Group);
+                    await RefreshSharedFoldersAsync(current);
                     var refreshHistory = _boundRevision != revision || _boundConversation != id || _boundSearch != anchor || _boundOlder != previous;
                     if (refreshHistory)
                     {

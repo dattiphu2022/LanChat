@@ -11,7 +11,8 @@ public sealed class ChatDatabase
     {
         "20260921071741_InitialPhase1", "20260921072743_LocalReadState", "20260921081251_DistributedPhases",
         "20261113093000_LocalConversationVisibility", "20261116100000_PeerAddresses", "20261116130000_EndToEndEncryption",
-        "20261117150000_PendingPairGroups", "20261118100000_GroupHistoryKeys", "20261119090000_MessageMentions"
+        "20261117150000_PendingPairGroups", "20261118100000_GroupHistoryKeys", "20261119090000_MessageMentions",
+        "20261207090000_SharedFolders", "20261208090000_SharedFolderFingerprints"
     });
     private readonly string _connectionString;
     public ChatDatabase(string dataDirectory)
@@ -67,6 +68,7 @@ public sealed class ChatDbContext : IDisposable
     private SqliteTransaction? _transaction;
     private readonly Dictionary<(Type Type, Guid Id), (object Row, object?[] Values)> _tracked = new();
     internal bool ContentChanged { get; private set; }
+    internal bool SharedFolderCleanupRequested { get; set; }
     internal bool PresenceChanged { get; private set; }
     internal bool ControlLogChanged { get; private set; }
     internal ChatDbContext(SqliteConnection connection, CancellationToken ct) { _connection = connection; _ct = ct; }
