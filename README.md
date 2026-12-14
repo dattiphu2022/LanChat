@@ -1,10 +1,12 @@
 # LanChat · Chat nội bộ cho Windows
 
-**Phiên bản 1.2.18** · Windows 10/11 x64 · .NET Framework 4.8
+**Mã nguồn hiện tại: 2.0.0** · Windows 10 từ 1903 / Windows 11 x64 · .NET Framework 4.8 · MIT
 
 Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các máy Windows trên mạng LAN. Tin nhắn và tệp được mã hóa đầu cuối. Dữ liệu được lưu trong SQLite trên từng máy.
 
-[Tải bộ cài](https://github.com/dattiphu2022/LanChat/releases/latest) · [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md) · [Đóng gói Windows](installer/README.md)
+[Bộ cài đã phát hành trên GitHub](https://github.com/dattiphu2022/LanChat/releases/latest) · [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md) · [Đóng gói Windows](installer/README.md)
+
+Tài liệu mô tả cây mã nguồn hiện tại. Bộ cài công khai hoặc bộ cài thử nội bộ cùng số phiên bản có thể được tạo ở một thời điểm khác; không suy ra tính năng có sẵn chỉ từ số phiên bản.
 
 ## Giao diện LanChat
 
@@ -16,6 +18,8 @@ Chat riêng, trò chuyện nhóm và gửi ảnh, tệp, thư mục giữa các 
 | Tìm lại một tin | Bấm **Tìm tin** trong hội thoại. Dùng **Tìm trong toàn bộ lịch sử…** để mở rộng phạm vi. |
 | Gửi ảnh chụp màn hình | Mở nút **+** khi thanh soạn đang thu gọn, rồi chọn chụp vùng **ẩn LanChat** hoặc **có LanChat**. |
 | Tìm tệp đính kèm trên máy | Bấm **Mở thư mục** giữa **Mở** và **Lưu về máy**. |
+| Mở thư mục được chia sẻ lâu dài | Trong chat riêng, bấm **Các thư mục luôn được chia sẻ** ở đầu chat, chọn thư mục rồi bấm **Mở**. |
+| Xem màn hình người đang chat | Trong chat riêng, bấm **Điều khiển từ xa → Chỉ xem màn hình**. Người bên kia phải chọn màn hình và đồng ý. |
 | Theo dõi tệp đang truyền | Bấm **Tệp** trên thanh công cụ. Từ Trung tâm tệp có thể quay về đúng tin nhắn gốc. |
 | Kiểm tra bản mới | Mở **Cài đặt → Cập nhật** hoặc bấm **Có bản cập nhật** khi nút xuất hiện. |
 
@@ -37,19 +41,26 @@ Mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc
 - Dùng **Dán ảnh**, chụp vùng màn hình hoặc kéo tệp vào ô soạn tin. Chọn chế độ chụp **ẩn LanChat** hoặc **có LanChat**, rồi kéo để khoanh vùng. Nhấn **Esc** để hủy.
 - Nội dung nhập cùng ảnh là chú thích chung cho lần gửi. Bấm ảnh để mở khung xem lớn. Dùng **Trước/Sau** hoặc phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và **Esc** để đóng.
 - Bấm **Thêm thư mục** cạnh ô soạn để chọn thư mục từ Windows. Mỗi thư mục có thể chứa tối đa 10.000 mục và 20 GB dữ liệu. Khi gửi hoặc nhận tin, ảnh, tệp và toàn bộ nội dung thư mục tự tải về nền và được kiểm tra SHA-256. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy.
-- Trong chat riêng, dùng **Các thư mục luôn được chia sẻ** để cấp quyền chỉ đọc cho người đang trò chuyện. Bấm **Mở** để cập nhật bản sao Chỉ đọc trên máy nhận. Khi chưa cập nhật được, LanChat kiểm tra bản cục bộ và báo nếu bản đó đã thay đổi hoặc chưa thể xác minh. **Ghim** đặt thư mục dưới tiêu đề chat trên máy này. Chủ thư mục có thể **Ngừng chia sẻ** từ danh sách.
+- Trong chat riêng, dùng **Các thư mục luôn được chia sẻ** để cấp quyền chỉ đọc cho người đang trò chuyện. Bấm **Mở** để cập nhật bản sao Chỉ đọc trên máy nhận. Khi chưa cập nhật được, LanChat kiểm tra bản cục bộ và báo nếu bản đó đã thay đổi hoặc chưa thể xác minh. **Ghim** đặt thư mục ở đầu hộp chia sẻ trên máy này, nút đầu chat có dấu báo ghim. Chủ thư mục có thể **Ngừng chia sẻ** từ danh sách.
 - **Mở** và **Mở thư mục** dùng vị trí đang làm việc, kể cả sau khi khởi động lại. Với tệp thực thi như `.exe`, `.cmd` hoặc `.msi`, **Mở** chỉ mở thư mục chứa tệp. Bạn tự chạy tệp trong File Explorer.
 - Bấm **Lưu về máy** cạnh đính kèm để chọn nơi lưu bản đang làm việc, gồm các chỉnh sửa cục bộ. Dùng **Lưu tất cả đính kèm của tin…** trong menu tin nhắn hoặc **Lưu tất cả ảnh của tin…** trong khung xem ảnh.
 
 Tin đã đồng bộ nghĩa là ít nhất một máy khác có bản sao. Trạng thái **Đã nhận** và **Đã đọc** dựa trên xác nhận của người tham gia. Ghim, tắt thông báo và xóa phía tôi áp dụng trên máy này.
 
-Các máy chạy v1.2.5 tự bổ sung lịch sử nhóm từ máy thành viên còn giữ và đọc được tin, kể cả khi máy gửi gốc đã ngoại tuyến. Thành viên hiện tại của nhóm có thể nhận tin cũ, nội dung đã sửa, trạng thái thu hồi và tệp đính kèm. Cập nhật các máy trong nhóm lên v1.2.5 để dùng tính năng này.
+Từ v1.2.5, các máy tự bổ sung lịch sử nhóm từ máy thành viên còn giữ và đọc được tin, kể cả khi máy gửi gốc đã ngoại tuyến. Thành viên hiện tại của nhóm có thể nhận tin cũ, nội dung đã sửa, trạng thái thu hồi và tệp đính kèm. Dùng v1.2.5 trở lên; nên dùng cùng bản đang được triển khai.
 
 Mạng có ba voter đang hoạt động ổn định chịu được một máy mất kết nối mà vẫn thay đổi cấu trúc nhóm. Khi thiếu số máy điều phối cần thiết, tin nhắn vẫn được lưu và có thể đồng bộ giữa các máy còn kết nối.
 
 Khi chỉ còn hai máy kết nối trong mạng thiếu phiếu, LanChat chọn một máy điều phối. Hai máy chạy v1.2.3 trở lên có thể tạo nhóm mới cho hai người và dùng ngay. Sửa nhóm đã có vẫn cần đủ phiếu. Các máy v1.2.2 tiếp tục nhắn tin, gửi tệp và nhận nhóm mới khi nhóm được xác nhận trong nhật ký chung.
 
 Trong **Cài đặt**, bật **Khởi động cùng hệ thống** để mở LanChat khi đăng nhập Windows. Nhấn **Thu nhỏ** hoặc **X** để đưa LanChat xuống khay hệ thống. Nhấp đúp biểu tượng để mở lại, hoặc bấm chuột phải và chọn **Thoát LanChat** để dừng ứng dụng.
+
+## Chia sẻ lâu dài và hỗ trợ từ xa
+
+Hai tính năng nằm trong hai hộp riêng ở đầu **chat riêng**, gần **Chọn nhiều** / **Tìm tin**; không chiếm chỗ thường trực trong lịch sử chat.
+
+- **Các thư mục luôn được chia sẻ**: người nhận bấm **Mở** để kiểm tra và tải bản mới; không phải thư mục mạng ghi hai chiều hay cập nhật thời gian thực. **Thêm thư mục** trong ô soạn vẫn gửi bản đính kèm của thời điểm gửi. [Cách chia sẻ, ghim và thu hồi](docs/HUONG_DAN_SU_DUNG.md#các-thư-mục-luôn-được-chia-sẻ).
+- **Điều khiển từ xa**: [Chỉ xem màn hình](docs/REMOTE_SCREEN_VIEW.md), [thử trong Notepad](docs/REMOTE_INPUT_PILOT.md) hoặc [điều khiển máy khác](docs/REMOTE_DESKTOP_PILOT.md). Chỉ dùng với máy đã xác minh qua LAN trực tiếp, người chia sẻ chọn màn hình và đồng ý tại chỗ một lần cho mỗi phiên. Điều khiển thử mặc định tắt; phiên đang điều khiển có tối đa 60 giây để xác thực lại kết nối khi gián đoạn LAN ngắn. Không điều khiển màn hình bảo mật, màn hình khóa hoặc ứng dụng nâng quyền.
 
 ## Nhắc tên và chuyển tiếp nhiều người
 
@@ -81,7 +92,7 @@ Mở **Cài đặt → Cập nhật** để xem phiên bản, kiểm tra bản m
 
 Máy nhận và máy nguồn phải cùng mạng chat và đều hỗ trợ cập nhật LAN. Với máy v1.2.6 trở về trước, cài phiên bản hỗ trợ tính năng này bằng EXE hoặc GitHub trước. Manifest LAN được ký bằng khóa thiết bị đã ghim, xác nhận đúng máy bạn chọn; SHA-256 kiểm tra tính nguyên vẹn, không chứng nhận gói đến từ GitHub. Bộ cài đã tải và xác minh vẫn cài được khi nguồn ngoại tuyến.
 
-Khi có phiên bản mới, nút **Có bản cập nhật** trên thanh công cụ mở thẳng tab **Cập nhật**. Tại đây bạn có thể xem tiến độ, hủy tải, tải lại hoặc chọn **Cài đặt ngay** khi bộ cài sẵn sàng. LanChat xác minh lại bộ cài và nhắc xử lý bản nháp trước khi thoát để cài. Có thể cài thủ công EXE từ GitHub Releases bằng cùng tài khoản Windows sau khi dùng **Thoát LanChat** ở khay hệ thống.
+Khi có phiên bản mới, nút **Có bản cập nhật** trên thanh công cụ mở thẳng tab **Cập nhật**. Tại đây bạn có thể xem tiến độ, hủy tải, tải lại hoặc chọn **Cài đặt ngay** khi bộ cài sẵn sàng. LanChat xác minh lại bộ cài và nhắc xử lý bản nháp trước khi thoát để cài. Có thể cài thủ công EXE từ GitHub Releases bằng cùng tài khoản Windows sau khi dùng **Thoát LanChat** ở khay hệ thống. Bộ cài thử đóng gói lại cùng phiên bản không được trình cập nhật xem là bản mới; quản lý và nghiệm thu riêng theo bộ cài đã được duyệt.
 
 Khi nâng từ giao thức cũ lên **giao thức v4** lần đầu, migration xóa lịch sử tin nhắn cũ, chỉ mục tìm kiếm và các tin đang chờ gửi. Sao lưu khi LanChat đã thoát nếu cần lưu dữ liệu cũ để tra cứu. Bảo vệ bản sao vì có thể chứa dữ liệu dạng rõ.
 
@@ -122,7 +133,7 @@ pwsh -NoProfile -File scripts/Verify-TwoInstances.ps1
 
 Thêm tham số **-WithLanUpdate** để kiểm tra truyền bộ cài giả lập qua LAN giữa hai tiến trình; kiểm thử không chạy bộ cài.
 
-Script cần PowerShell 7. Mỗi lần tạo thư mục `.codex-temp/two-instances-<thời điểm>`, không ghi vào dữ liệu thật. Dữ liệu mẫu gồm hai hồ sơ, chat, nhóm, ảnh và tệp. Muốn bắt đầu lại chỉ cần chạy lại script; không cần xóa/reset database đang dùng. Hook kiểm tra và các nút mô phỏng lỗi chỉ có trong Debug.
+Script cần PowerShell 7. Ưu tiên loopback để không dùng chung mạng thử với các máy đang vận hành; `-UseBroadcast` chỉ dùng ở mạng thử đã được phép. Hai tiến trình trên cùng máy không thay thế nghiệm thu hai PC vật lý. Mỗi lần tạo thư mục `.codex-temp/two-instances-<thời điểm>`, không ghi vào dữ liệu thật. Dữ liệu mẫu gồm hai hồ sơ, chat, nhóm, ảnh và tệp. Muốn bắt đầu lại chỉ cần chạy lại script; không cần xóa/reset database đang dùng. Hook kiểm tra và các nút mô phỏng lỗi chỉ có trong Debug.
 
 ## Mạng
 
@@ -130,7 +141,9 @@ Mặc định **UDP 54545** discovery; **TCP/TLS 54546** cho sự kiện, điề
 
 LanChat phát discovery UDP có xác thực khi khởi động, đổi IP hoặc bấm **Quét lại**. TCP dự phòng bắt đầu sau 750 ms, ưu tiên địa chỉ đã biết và dò cổng LanChat trong subnet IPv4 cục bộ. Quét có thể hủy, chạy tối đa 64 kết nối đồng thời cho mỗi mạng. Các mạng dùng chung cổng UDP khám phá, có cổng TCP riêng được công bố qua UDP. Dò TCP dự phòng thử cổng mặc định, cổng tính từ mã mạng và các địa chỉ đã biết.
 
-LanChat xác nhận trạng thái trực tuyến qua TCP/TLS và lưu các địa chỉ đã thấy của mỗi máy. Khi đường gửi tin đang dùng gặp lỗi, ứng dụng thử địa chỉ khác. Một chiều kết nối TCP còn hoạt động có thể đồng bộ tin nhắn theo cả hai chiều.
+Trạng thái **Trực tuyến** dựa trên liên lạc TCP/TLS đã xác thực của đúng thiết bị, không dựa riêng vào UDP, bầu trung tâm hay đợt đồng bộ tin. Nếu thiết bị đã biết ít trao đổi, LanChat kiểm tra nhẹ từ giây thứ 7 và thử lại qua địa chỉ đã biết, không quét thêm subnet cho việc này. Sau 15 giây không có xác nhận, trạng thái chuyển **Ngoại tuyến**; liên lạc xác thực trở lại sẽ tự cập nhật, không làm mất danh bạ hoặc cuộc trò chuyện. Mạng chặn chiều gọi đi và chiều nhận, hai máy không mở LanChat, hoặc kết nối TCP thực sự đứt vẫn cần xử lý kết nối; ứng dụng không thể xác nhận chỉ từ dấu hiệu UDP.
+
+LanChat lưu các địa chỉ đã thấy của mỗi máy. Khi đường gửi tin đang dùng gặp lỗi, ứng dụng thử địa chỉ khác. Một chiều kết nối TCP còn hoạt động có thể đồng bộ tin nhắn theo cả hai chiều.
 
 **Mạng chat → Chi tiết** cho phép ứng cử, đề cử và lưu lựa chọn **Cho phép máy này làm trung tâm**. Sau 5 giây vắng heartbeat, các máy đủ điều kiện bắt đầu kiểm tra phiếu. Khi trung tâm có đa số và đã commit trong nhiệm kỳ mới, ứng dụng đánh thức đồng bộ. Khi thiếu đa số hoặc mọi máy rút lui, các máy còn kết nối vẫn có thể trao đổi tin nhắn.
 

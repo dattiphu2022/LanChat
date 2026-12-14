@@ -117,6 +117,8 @@ public static class ServiceRegistration
         builder.Services.AddSingleton<ILanUpdateClient, LanUpdateClient>();
         builder.Services.AddSingleton<IFileTransferService>(x => x.GetRequiredService<PeerFileTransferService>());
         builder.Services.AddSingleton<SharedFolderService>();
+        builder.Services.AddSingleton<RemoteScreenService>();
+        builder.Services.AddSingleton<IRemoteScreenService>(x => x.GetRequiredService<RemoteScreenService>());
         builder.Services.AddSingleton<ISharedFolderService>(x => x.GetRequiredService<SharedFolderService>());
         builder.Services.AddHostedService<SharedFolderMaintenance>();
         builder.Services.AddSingleton<LanScanner>();
@@ -124,6 +126,7 @@ public static class ServiceRegistration
         builder.Services.AddHostedService<PeerConnectionManager>();
         builder.Services.AddSingleton<PeerDiscoveryBackgroundService>();
         builder.Services.AddHostedService(x => x.GetRequiredService<PeerDiscoveryBackgroundService>());
+        builder.Services.AddHostedService<PeerPresenceBackgroundService>();
         builder.Services.AddHostedService(x => x.GetRequiredService<ConsensusService>());
         builder.Services.AddHostedService<PairGroupMaintenance>();
         builder.Services.AddHostedService<RestoreGroupsBackgroundService>();

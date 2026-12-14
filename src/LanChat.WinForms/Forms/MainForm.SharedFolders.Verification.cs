@@ -31,7 +31,12 @@ public sealed partial class MainForm
         var folders = _sharedFolders ?? throw new InvalidOperationException("Thiếu dịch vụ thư mục chia sẻ.");
         await SelectConversationAsync(direct);
         await RefreshAsync();
-        var panel = _chat.SharedFolders;
+        SharedFoldersPanel OpenTools()
+        {
+            Descendants(_chat).OfType<Button>().Single(button => button.AccessibleName == "Các thư mục luôn được chia sẻ").PerformClick();
+            return _sharedFolderDialog?.Panel ?? throw new InvalidOperationException("Hộp thư mục chia sẻ không mở.");
+        }
+        var panel = OpenTools();
         Button ButtonNamed(string text) => Descendants(panel).OfType<Button>().Single(button => button.Text == text);
         async Task UntilAsync(Func<bool> condition)
         {
@@ -78,7 +83,6 @@ public sealed partial class MainForm
         await UntilAsync(() => list.Items.Count == 1);
         if (list.Items[0] is not SharedFoldersPanel.FolderRow { Folder.UpdatedAt: null })
             throw new InvalidDataException("Ánh xạ phải hiện trước khi tải.");
-        Descendants(panel).OfType<Button>().Single(button => button.AccessibleName == panel.AccessibleName).PerformClick();
         string? opened = null;
         SharedFolderOpenResult? openResult = null;
         SharedFolderOpenForVerification = path => { opened = path; return Task.CompletedTask; };
@@ -95,8 +99,10 @@ public sealed partial class MainForm
             ButtonNamed("Ghim").PerformClick();
             await UntilAsync(() => Descendants(panel).OfType<Button>().Any(button => button.AccessibleName?.StartsWith("Mở thư mục đã ghim", StringComparison.Ordinal) == true));
             await SelectConversationAsync(group);
-            if (panel.Visible) throw new InvalidOperationException("Ghim bị hiển thị sai cuộc chat.");
+            if (_sharedFolderDialog is not null || panel.Visible)
+                throw new InvalidOperationException("Ghim bị hiển thị sai cuộc chat.");
             await SelectConversationAsync(direct);
+            panel = OpenTools();
             var pinned = Descendants(panel).OfType<Button>().Single(button => button.AccessibleName?.StartsWith("Mở thư mục đã ghim", StringComparison.Ordinal) == true);
             await SignalAsync(first);
             await WaitForMessageAsync(direct, m => m.Text == second, ct);
@@ -107,7 +113,6 @@ public sealed partial class MainForm
                 File.ReadAllText(Path.Combine(opened, "ban.txt")) != "cập nhật" || File.Exists(Path.Combine(opened, "xóa.txt")) ||
                 !File.Exists(Path.Combine(opened, "đã đổi.txt")) || !File.Exists(Path.Combine(opened, "mới.txt")))
                 throw new InvalidDataException("Mở từ hàng ghim chưa cập nhật thay đổi.");
-            Descendants(panel).OfType<Button>().Single(button => button.AccessibleName == panel.AccessibleName).PerformClick();
             ButtonNamed("Bỏ ghim").PerformClick();
             await UntilAsync(() => !Descendants(panel).OfType<Button>().Any(button => button.AccessibleName?.StartsWith("Mở thư mục đã ghim", StringComparison.Ordinal) == true));
             await SignalAsync(done);

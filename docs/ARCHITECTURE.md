@@ -10,7 +10,7 @@
 | LanChat.WinForms | Form/UserControl native, trạng thái giao diện, Generic Host và DI |
 | LanChat.Tests | Kiểm thử database, mạng thật, partition, event, tệp và bảo mật |
 
-Form gọi các interface của tầng application. MainForm có phần thao tác nâng cao và harness Debug. **Giới thiệu → Hướng dẫn sử dụng** đọc tài liệu Markdown nhúng trong EXE nên hoạt động ngoại tuyến. [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md)
+Form gọi các interface của tầng application. MainForm có phần thao tác nâng cao và harness Debug. **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** đọc `docs/HUONG_DAN_SU_DUNG.md` được nhúng trong EXE nên hoạt động ngoại tuyến. [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md)
 
 ## Hai loại dữ liệu
 
@@ -101,6 +101,16 @@ MessageBubble tạo ImageThumbnailControl cho JPEG/PNG/GIF/BMP/TIFF. Khi control
 Bấm ảnh truy vấn metadata ảnh thuộc cuộc trò chuyện (loại tin thu hồi/xóa phía tôi), lấy nội dung tin làm caption và sắp xếp theo HLC. ImageGalleryForm hiển thị từng ảnh trong ImageViewportControl (fit, 100%, zoom theo vị trí con trỏ, pan), kèm caption, số thứ tự và tối đa chín thumbnail lân cận; nút/phím mũi tên duyệt toàn bộ danh sách. Chuyển ảnh hủy tác vụ cũ, kiểm tra generation trước khi gán bitmap để kết quả cũ không ghi đè ảnh mới. Caption dùng Message.Text hiện có nên không đổi schema/protocol. Nút Ứng dụng ngoài sử dụng PrepareOpenAsync như tệp thường.
 
 Ảnh dán và ảnh chụp vùng được tạo thành tệp PNG trong bản nháp theo hội thoại. Chụp vùng dùng tọa độ màn hình ảo, ẩn cửa sổ LanChat và lấy lại trạng thái cửa sổ sau khi chụp hoặc hủy. Khi bấm gửi, ảnh đi qua quy trình import tệp đính kèm hiện có.
+
+## Hiện diện của thiết bị
+
+Khám phá địa chỉ (UDP và TCP dự phòng) tách khỏi quyết định **Trực tuyến**. Mốc hiện diện được làm mới bởi giao tiếp TCP/TLS đã xác thực đúng khóa thiết bị. `PeerPresenceBackgroundService` kiểm tra nhẹ địa chỉ đã biết sau khoảng 7 giây ít trao đổi; sau 15 giây không có chứng cứ liên lạc hợp lệ thiết bị được xem là ngoại tuyến. Thời gian trôi dùng đồng hồ đơn điệu trong tiến trình, không lấy theo giờ hệ thống vừa bị chỉnh. Đây không phải kết quả bầu điều phối hay đồng bộ tin; lịch sử và danh bạ không bị xóa vì đổi trạng thái hiện diện.
+
+## Thư mục luôn được chia sẻ và hỗ trợ 1:1
+
+- **Đính kèm thư mục** vẫn đi theo bản chụp của tin nhắn. **Thư mục luôn được chia sẻ** là quyền đọc theo thiết bị trong chat riêng. Khi mở, máy nhận yêu cầu manifest cây thư mục hiện tại và tải vào bản sao cục bộ sau khi xác minh. Không có đường ghi ngược vào máy nguồn. Bản tải lỗi không được dùng như bản mới; thu hồi chặn truy cập sau khi nhận được thay đổi quyền. Xem [hướng dẫn chia sẻ và thu hồi](HUONG_DAN_SU_DUNG.md#các-thư-mục-luôn-được-chia-sẻ).
+- Chia sẻ màn hình dùng GDI/CPU không mã hóa GPU, một màn hình, tối đa 1920×1080, thường truyền các vùng thay đổi sau ảnh đầu và gửi lại ảnh đầy đủ khi cần đồng bộ lại. Phân biệt [chỉ xem](REMOTE_SCREEN_VIEW.md), [thử trong Notepad](REMOTE_INPUT_PILOT.md) và [điều khiển máy khác](REMOTE_DESKTOP_PILOT.md). Người chia sẻ phải đồng ý trên máy của mình và có cách dừng tức thời.
+- Điều khiển chỉ áp dụng trên màn hình Windows thông thường, theo đúng thiết bị và phiên đã xác minh; không điều khiển UAC/màn hình bảo mật hoặc cửa sổ nâng quyền. Đường điều khiển hiện tại giữ phiên tối đa 60 giây để nối lại sau gián đoạn, với cùng đối tác và đường LAN, không phát lại đầu vào cũ. Mất quyền, hết thời hạn, khóa máy hoặc dừng chủ động kết thúc phiên. Không có chuyển tiếp qua mạng ngoài và không có điều khiển vắng người.
 
 ## Bộ cài công khai và cập nhật
 

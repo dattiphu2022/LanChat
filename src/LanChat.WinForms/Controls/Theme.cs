@@ -14,9 +14,19 @@ internal static partial class Theme
     public static Color Border => Adapt(Color.FromArgb(221, 229, 239));
     public static Color Selection => Adapt(Color.FromArgb(231, 241, 255));
     public static Color Canvas => Adapt(Color.FromArgb(245, 247, 251));
-    public static IconButton Button(string text, UiIcon icon) => new(icon) { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        MinimumSize = new Size(90, 36),
-        FlatStyle = FlatStyle.Flat, BackColor = Primary, ForeColor = Color.White, Cursor = Cursors.Hand, Padding = new Padding(8, 3, 8, 3), Margin = new Padding(5) };
+    public static IconButton Button(string text, UiIcon icon)
+    {
+        var button = new IconButton(icon) { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(90, 36),
+            FlatStyle = FlatStyle.Flat, BackColor = Primary, ForeColor = Color.White, Cursor = Cursors.Hand, Padding = new Padding(8, 3, 8, 3), Margin = new Padding(5) };
+        if (!SystemInformation.HighContrast)
+        {
+            button.FlatAppearance.BorderColor = Primary;
+            button.FlatAppearance.MouseOverBackColor = PrimaryHover;
+            button.FlatAppearance.MouseDownBackColor = PrimaryPressed;
+        }
+        return button;
+    }
     public static IconButton Secondary(string text, UiIcon icon)
     {
         var button = Button(text, icon);
@@ -24,6 +34,7 @@ internal static partial class Theme
         button.ForeColor = Ink;
         button.FlatAppearance.BorderColor = Border;
         button.FlatAppearance.MouseOverBackColor = Selection;
+        button.FlatAppearance.MouseDownBackColor = Adapt(Color.FromArgb(213, 229, 252));
         return button;
     }
 

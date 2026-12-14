@@ -1,22 +1,26 @@
 # Hướng dẫn sử dụng LanChat
 
-**LanChat 1.2.18** · Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến.
+**LanChat 2.0.0 · Hướng dẫn theo mã nguồn hiện tại.** Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến. Một bộ cài cùng phiên bản có thể được tạo từ mã cũ hơn; nếu chưa thấy nút mô tả dưới đây, hãy hỏi người cung cấp bộ cài.
 
-[Thiết lập](#cài-đặt-và-kết-nối-lần-đầu) · [Nhắn tin](#nhắn-tin-riêng-và-theo-nhóm) · [Gửi ảnh và tệp](#gửi-ảnh-tệp-và-thư-mục) · [Cập nhật](#cập-nhật-và-thoát-ứng-dụng)
+[Thiết lập](#cài-đặt-và-kết-nối-lần-đầu) · [Nhắn tin](#nhắn-tin-riêng-và-theo-nhóm) · [Gửi ảnh và tệp](#gửi-ảnh-tệp-và-thư-mục) · [Thư mục luôn chia sẻ](#các-thư-mục-luôn-được-chia-sẻ) · [Hỗ trợ từ xa](#xem-màn-hình-và-điều-khiển-từ-xa) · [Cập nhật](#cập-nhật-và-thoát-ứng-dụng)
 
 ![Hội thoại LanChat với giao diện sáng](screenshots/chat.png)
+
+Ảnh được chụp từ giao diện mã nguồn ngày 14/12/2026 với dữ liệu mô phỏng. Bản cài cũ có thể khác đôi chút về hình thức; các thao tác vẫn theo tên nút trong từng mục bên dưới.
 
 | Màn hình | Mở từ |
 | --- | --- |
 | [Hướng dẫn bắt đầu](screenshots/getting-started.png) | **Hướng dẫn bắt đầu** trên thanh công cụ |
 | [Hội thoại ở giao diện tối](screenshots/chat-dark.png) | **Cài đặt → Chung → Giao diện → Tối** |
 | [Trung tâm tệp](screenshots/transfer-center.png) | **Tệp** trên thanh công cụ |
+| [Thư mục luôn chia sẻ](screenshots/shared-folders.png) | **Thư mục** trên tiêu đề hội thoại riêng |
+| [Hỗ trợ từ xa](screenshots/remote-support.png) | **Điều khiển** trên tiêu đề hội thoại riêng |
 | [Xem trước mã QR](screenshots/qr-preview.png) | **Chọn nhiều → Xuất QR** trong hội thoại |
 | [Cài đặt cập nhật](screenshots/update-settings.png) | **Cài đặt → Cập nhật** |
 
 ## Cài đặt và kết nối lần đầu
 
-1. Từ trang GitHub Releases của LanChat, tải và chạy **LanChat-Setup-Windows-x64.exe** trên Windows 10 hoặc Windows 11 x64.
+1. Tải **LanChat-Setup-Windows-x64.exe** từ GitHub Releases hoặc nhận bộ cài nội bộ đã được duyệt. Máy cần Windows 10 từ bản 1903 hoặc Windows 11, bản 64 bit, và .NET Framework 4.8.
 2. Mở **Cài đặt**, sửa **Tên** và **Đơn vị**. Tên hiển thị theo thứ tự đơn vị rồi đến tên người dùng.
 3. Nếu đã được cấp mã, mở **Mạng chat**, dán mã vào ô **Mã tham gia**, rồi bấm **Thêm mã**. Có thể dán nhiều mã, mỗi mã một dòng.
 4. Nếu bắt đầu mạng mới, chọn **Mạng chat → Tạo mạng**. Chọn mạng vừa tạo, mở **Chi tiết → Hiện mã mời tham gia**, sao chép mã và gửi riêng cho những người được phép tham gia.
@@ -33,7 +37,7 @@ Mỗi tab tương ứng với một mạng. Khi gỡ mạng rồi nhập lại �
 
 Khi mạng thiếu phiếu và chỉ hai máy kết nối được với nhau, LanChat chọn một máy điều phối. Nếu cả hai máy chạy v1.2.3 trở lên, bạn có thể tạo nhóm mới cho hai người và chat ngay. Việc sửa nhóm đã có vẫn cần đủ phiếu. Khi đủ phiếu và máy tạo nhóm đang kết nối, nhóm mới được ghi vào nhật ký chung để các máy v1.2.2 nhận được.
 
-Từ v1.2.5, các máy thành viên tự đồng bộ lịch sử nhóm sau khi kết nối. Chỉ cần một máy thành viên còn giữ và đọc được lịch sử đang trực tuyến, các thành viên hiện tại có thể nhận lại tin cũ, kể cả khi người gửi gốc đã tắt máy. Danh sách thành viên cần được đồng bộ trước. Hãy cập nhật các máy trong nhóm lên v1.2.5 để nhận đầy đủ lịch sử. Tệp và thư mục đính kèm tự tải về khi còn máy giữ bản gốc đang trực tuyến.
+Từ v1.2.5, các máy thành viên tự đồng bộ lịch sử nhóm sau khi kết nối. Chỉ cần một máy thành viên còn giữ và đọc được lịch sử đang trực tuyến, các thành viên hiện tại có thể nhận lại tin cũ, kể cả khi người gửi gốc đã tắt máy. Danh sách thành viên cần được đồng bộ trước. Dùng v1.2.5 trở lên; nên dùng cùng bản đang được đơn vị triển khai. Tệp và thư mục đính kèm tự tải về khi còn máy giữ bản gốc đang trực tuyến.
 
 Nhấp phải hội thoại để ghim, tắt thông báo hoặc **Xóa hội thoại phía tôi**. Thay đổi này áp dụng trên máy của bạn. Bấm thông báo Windows để mở hội thoại tương ứng.
 
@@ -42,7 +46,7 @@ Nhấp phải hội thoại để ghim, tắt thông báo hoặc **Xóa hội th
 - Gõ **@**, tìm theo tên có hoặc không dấu rồi chọn từ gợi ý. Đơn vị và tên máy giúp phân biệt người trùng tên. Mũi tên di chuyển; **Enter** chọn gợi ý trước khi gửi; **Esc** đóng gợi ý.
 - Chọn **@All** để nhắc tất cả thành viên tại lúc gửi. Mọi thành viên nhóm đều được dùng. Người được nhắc thấy tên mình tô xanh và thông báo **đã nhắc tới bạn**, kể cả khi nhóm đã tắt thông báo; hội thoại có dấu **@** cho lời nhắc chưa đọc.
 - Chữ @ tự nhập/dán mà không chọn gợi ý chỉ là văn bản. Sửa vào bên trong tên đã chọn làm mất liên kết; hãy chọn lại từ gợi ý. Email không tạo lời nhắc.
-- Bấm thông báo để đến đúng tin. Đang đọc ở cuối hội thoại sẽ không bật toast; sửa tin cập nhật phần tô xanh nhưng không thông báo lần nữa. Các máy cũ vẫn đọc chữ @ nhưng cần v1.2.8 để nhận thông báo nhắc tên.
+- Bấm thông báo để đến đúng tin. Đang đọc ở cuối hội thoại sẽ không bật toast; sửa tin cập nhật phần tô xanh nhưng không thông báo lần nữa. Các máy cũ vẫn đọc chữ @ nhưng cần v1.2.8 trở lên để nhận thông báo nhắc tên.
 
 ## Chuyển tiếp nhiều tin đến nhiều người
 
@@ -71,6 +75,33 @@ Nhấp phải hội thoại để ghim, tắt thông báo hoặc **Xóa hội th
 - Bấm ảnh trong tin nhắn để xem lớn. Dùng phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và nhấn **Esc** để đóng.
 
 Khi danh sách nội dung thư mục đã có trên máy và được xác minh, trung tâm truyền hiển thị tổng dung lượng và số tệp. Dấu **—** nghĩa là chưa xác định. Đóng trung tâm truyền vẫn cho phép tải nền tiếp tục.
+
+## Các thư mục luôn được chia sẻ
+
+Dùng mục này nếu muốn người đang chat riêng mở bản mới nhất của cùng một thư mục nhiều lần. **Thêm thư mục** ở ô soạn vẫn là gửi một bản của thư mục trong tin nhắn, không cấp quyền xem các thay đổi về sau.
+
+1. Người chia sẻ mở chat riêng với đúng người nhận. Trên đầu khung chat, cạnh **Chọn nhiều** và **Tìm tin**, bấm **Các thư mục luôn được chia sẻ**. Bấm **Chia sẻ thư mục**, chọn thư mục nguồn và chỉ cấp quyền cho người cần dùng. Hộp này có thể đóng mà không ảnh hưởng đến chat.
+2. Người nhận mở cùng mục, chọn thư mục và bấm **Mở**. LanChat kiểm tra với máy chia sẻ và cập nhật cây tệp vào bản sao chỉ đọc trên máy nhận trước khi mở. LanChat không đồng bộ theo thời gian thực: để lấy thay đổi mới, bấm **Mở** lại trong LanChat.
+3. **Ghim** đặt thư mục lên đầu danh sách trong hộp chia sẻ; biểu tượng trên đầu chat báo khi có ghim. **Bỏ ghim** đưa về thứ tự thường. Ghim chỉ ảnh hưởng máy này, không thay đổi quyền.
+4. Nếu máy chia sẻ ngoại tuyến hoặc cập nhật thất bại, LanChat báo rõ mốc bản tải gần nhất và tình trạng kiểm tra. Có thể mở bản đã xác minh nếu còn; nếu LanChat cảnh báo bản chưa thể xác minh, đừng dùng bản đó để đối chiếu dữ liệu mới. **Dọn bản tải** chỉ dọn bản sao trên máy nhận, không xóa thư mục nguồn hay bỏ quyền.
+5. Chủ thư mục bấm **Ngừng chia sẻ** để thu hồi quyền. Khi nhận được thu hồi, LanChat chặn mở từ chat và cố gắng dọn bản tải. Bản sao đã chép ra ngoài LanChat không thể thu hồi; phía nhận mất kết nối có thể chưa nhận thông báo ngay.
+
+Người nhận không có quyền sửa thư mục trên máy chia sẻ. Nếu cần chỉnh tài liệu, hãy làm trên một bản sao riêng và gửi lại bằng tin nhắn.
+
+## Xem màn hình và điều khiển từ xa
+
+Hai máy phải mở LanChat, cùng mạng IPv4 nội bộ trực tiếp, dùng bản có hỗ trợ và đã xác minh đúng thiết bị. Trong chat riêng, mở **Điều khiển từ xa** cạnh **Chọn nhiều** và **Tìm tin**. Không có mục điều khiển thử trong menu **Kết nối**. Hộp điều khiển có thể đóng mà vẫn tiếp tục chat.
+
+- **Chỉ xem màn hình**: Người hỗ trợ bấm nút này. Người đang cần hỗ trợ chọn màn hình, bấm **Bắt đầu chia sẻ** hoặc **Từ chối**. Chỉ chia sẻ hình ảnh của một màn hình; máy xem không gửi được chuột, bàn phím hoặc bảng nhớ tạm. Đây là lựa chọn nên dùng khi bạn chỉ cần chỉ dẫn.
+- **Điều khiển máy khác**: Ở máy cần hỗ trợ, tích **Cho phép điều khiển**, đọc và chấp nhận nhắc bật thử nếu có, rồi chọn màn hình, thời lượng và mật khẩu nếu cần. Bấm **Cho phép** là đồng ý cho một yêu cầu của đúng thiết bị đã xác minh trong 2 phút chờ; nút trên đầu chat nhấp nháy để nhắc bạn đang mở quyền.
+- Người hỗ trợ bấm **Điều khiển máy khác** và nhập mật khẩu nếu máy kia yêu cầu. Nếu đúng thiết bị, đúng mật khẩu (nếu có) và màn hình đã chọn không thay đổi, phiên bắt đầu mà không hỏi Cho phép/Từ chối lần nữa. Nên đóng nội dung riêng tư trước khi cấp quyền; bỏ tích để hủy yêu cầu đang chờ.
+- Trong cửa sổ xem, bấm vào vùng hình để thao tác. **Toàn màn hình** hoặc **Ctrl+Shift+F11** để đổi chế độ; **Mở chat** mở khung nhắn với đúng người đang hỗ trợ mà không gửi phím gõ sang máy kia.
+- Máy được điều khiển có viền đỏ mảnh 1 pixel vật lý ở màn hình chọn và nút nổi **Dừng điều khiển**. Bấm nút, bỏ tích **Cho phép điều khiển** hoặc nhấn **Ctrl+Alt+Shift+F10** để dừng. Khi phiên đã hoạt động, X để ẩn cửa sổ chính xuống khay hệ thống không dừng phiên của máy chia sẻ nếu vẫn còn viền và nút dừng. Thoát LanChat thực sự, đổi hội thoại/mạng, hết thời lượng hoặc khóa máy sẽ kết thúc phiên và bỏ tích. **24 giờ** giữ thời lượng của phiên đã cấp quyền trong tối đa một ngày kể từ lúc bắt đầu. **Không giới hạn** chỉ bỏ hẹn giờ; cả hai không bỏ điều kiện dừng an toàn (nhất là khóa Windows/thoát/dừng) và không cho phép tự bật lại quyền sau khi phiên kết thúc.
+- Mật khẩu lưu chỉ dùng với đúng thiết bị đã xác minh. Trong hộp chọn mật khẩu, dùng **Đặt và lưu cho riêng người này**, **Dùng mật khẩu đã lưu** hoặc **Xóa mật khẩu đã lưu**. Mật khẩu lưu không tự bật điều khiển; người ở máy chia sẻ vẫn cấp quyền một lần cho từng phiên.
+- Nếu đang điều khiển và rớt mạng ngắn, **Đang kết nối lại** tự thử xác thực lại kết nối đúng phiên trong tối đa 60 giây, không cộng thêm thời gian điều khiển và không gửi lại phím/chuột cũ. Nếu không nối lại được, hoặc chỉ đang **Chỉ xem màn hình**, kết nối lại LAN rồi gửi yêu cầu mới.
+- Gián đoạn LAN ngắn và việc chuyển/đóng cửa sổ thông thường trong phiên đã được duyệt không cần xác nhận lại. LanChat bỏ thao tác cũ và chỉ nhận thao tác mới trên hình ảnh mới. Nếu desktop Windows thông thường mất focus sau khi đóng ứng dụng, có thể bấm chuột trái để lấy lại focus trên desktop đã xác minh; không gửi phím khi chưa có cửa sổ phù hợp. Nếu Windows hoặc phần mềm bảo mật từ chối thao tác, nhờ người ở máy chia sẻ xử lý tại chỗ. Với cảnh báo chứng chỉ HTTPS, cần kiểm tra chứng chỉ và chuỗi tin cậy qua bộ phận quản trị được phép, không bỏ qua cảnh báo. Khi LanChat hiện **Tiếp tục chia sẻ**, người tại máy đó bấm để trở lại. LanChat không điều khiển màn hình khóa, UAC/màn hình bảo mật hoặc ứng dụng nâng quyền, không đồng bộ clipboard, không kéo tệp giữa hai máy và không gửi Ctrl+Alt+Del.
+
+**Bật thử trong Notepad** là một chế độ riêng để thử thao tác trong một ô soạn thảo Notepad được chọn, không phải cấp quyền toàn màn hình. Nếu mới dùng, hãy bắt đầu bằng **Chỉ xem màn hình**; chỉ bật điều khiển khi thực sự cần và có người trực tại máy chia sẻ.
 
 ## Lưu đính kèm và mở lại bản đã sửa
 
@@ -113,10 +144,13 @@ LAN và bộ cài cục bộ được kiểm tra mỗi phút, khi khởi động
 
 Các hộp thoại có nút **Hủy/Đóng** và hỗ trợ **Esc**. Khi có tác vụ ghi đang chạy, chờ hoàn tất trước khi đóng. Ứng dụng hỏi trước khi bỏ nội dung chưa lưu; bản nháp chỉ được giữ trong phiên làm việc hiện tại. Nếu bấm thông báo tin nhắn lúc đang mở hộp thoại, LanChat đưa hộp thoại lên trước và chuyển tới tin nhắn sau khi bạn đóng hộp thoại đó.
 
+Bản đóng gói lại mà vẫn mang cùng số phiên bản không xuất hiện như bản cập nhật mới. Nếu người phụ trách cấp bộ cài thử cùng phiên bản, hãy dùng EXE đã được duyệt sau khi chọn **Thoát LanChat** ở khay hệ thống. Không dùng bộ cài thử để chia sẻ cập nhật chung.
+
 ## Khi không thấy máy hoặc cần sao lưu
 
 - Kiểm tra các máy đang chọn đúng tab mạng và có cùng mã. Máy tạo mạng nên mở LanChat trong lần kết nối đầu tiên.
-- Bấm **Quét tất cả**. Nếu vẫn chưa tìm thấy, kiểm tra các máy cùng mạng LAN, quyền tường lửa trên mạng tin cậy và cài đặt cô lập thiết bị của Wi-Fi.
+- Bấm **Quét tất cả**. Nếu vẫn chưa tìm thấy, kiểm tra các máy mở LanChat, chọn cùng mã mạng và cùng mạng LAN, quyền tường lửa trên mạng tin cậy và cài đặt cô lập thiết bị của Wi-Fi.
+- **Ngoại tuyến** nghĩa là LanChat chưa xác nhận được liên lạc với đúng máy kia, không nhất thiết máy kia đã tắt. Ứng dụng tự kiểm tra và cập nhật trở lại khi liên lạc được; lịch sử chat vẫn còn. Dùng **Kết nối → Xem chẩn đoán** nếu trạng thái kéo dài; không cần xóa mạng hoặc nhập lại mã chỉ vì gián đoạn.
 - Khi sao lưu, chọn **Thoát LanChat** từ khay hệ thống rồi chép cả thư mục `%LOCALAPPDATA%\LanChat\Data` vào vị trí an toàn. Bản sao lưu có thể chứa dữ liệu chat đã giải mã. Khóa thiết bị gắn với tài khoản Windows hiện tại.
 
 

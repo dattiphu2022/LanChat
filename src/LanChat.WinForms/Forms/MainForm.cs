@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LanChat.Application;
 using LanChat.Domain;
 using LanChat.Infrastructure;
@@ -88,8 +89,8 @@ public sealed partial class MainForm : DpiForm
     private Guid? _boundConversation;
     private Guid? _boundSearch;
     private Message[]? _boundOlder;
-    private DateTime _lastPresence;
-    private bool PresenceRefreshDue => DateTime.UtcNow - _lastPresence >
+    private long _lastPresence;
+    private bool PresenceRefreshDue => _lastPresence == 0 || FrameworkIO.Elapsed(_lastPresence) >
         TimeSpan.FromSeconds(_appearance.SaveSystemResources ? 15 : 4);
     private const int PageSize = 80;
     private IReadOnlyList<UserSummary> _contacts = [];
@@ -97,6 +98,7 @@ public sealed partial class MainForm : DpiForm
     private readonly NotifyIcon _notification = new() { Icon = AppIcon.Value, Text = "LanChat", Visible = true };
     private Action<Guid, Guid, string, string>? _showNotification;
     private Func<bool>? _isSelectedNetwork;
+    private Func<bool>? _isWorkspaceTraySessionSelected;
     private Guid? _notificationConversation;
     private Guid? _notificationMessage;
     private long? _incomingPosition;
@@ -119,6 +121,7 @@ public sealed partial class MainForm : DpiForm
         _images = images; _chat.ConfigureImages(images);
         _attachmentActions = new AttachmentActions(Files); _chat.ConfigureAttachments(_attachmentActions);
         ConfigureSharedFolders();
+        ConfigureRemoteScreen();
         _info.ConfigureAttachments(_attachmentActions);
         _draftImages = new DraftImageStore(services.GetRequiredService<NodeOptions>().DataDirectory);
         _chat.ConfigureDraftImages(_draftImages, _lifetime.Token);
@@ -187,6 +190,7 @@ public sealed partial class MainForm : DpiForm
         _connectionActions.DropDownItems.Add("Xem chẩn đoán…", UiIcons.ForMenu(UiIcon.Diagnostics), (_, _) => ShowDiagnostics(this));
         _scanDiagnostics.Click += (_, _) => ShowDiagnostics(this);
         status.Items.AddRange([_status, _connectionActions, _scanDiagnostics, _scanState]);
+        ThemeMenuStrip.ApplyStatusTheme(status);
         root.Controls.Add(status, 0, 1); Controls.Add(root);
 
         _messageNav.Selected += (_, _) => ShowPeople(false);
@@ -304,12 +308,14 @@ public sealed partial class MainForm : DpiForm
         else _conversations.BringToFront();
         LayoutWorkspace(); LayoutPanel();
     }
-    internal void EmbedInWorkspace(Action<Guid, Guid, string, string> notify, Func<bool> isSelectedNetwork)
+    internal void EmbedInWorkspace(Action<Guid, Guid, string, string> notify, Func<bool> isSelectedNetwork,
+        Func<bool>? isWorkspaceTraySessionSelected = null)
     {
         TopLevel = false; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; MinimumSize = Size.Empty;
         _notification.Visible = false;
         _showNotification = notify;
         _isSelectedNetwork = isSelectedNetwork;
+        _isWorkspaceTraySessionSelected = isWorkspaceTraySessionSelected;
         _scanNav.Visible = false; _scanNav.MinimumSize = Size.Empty;
     }
 
@@ -362,6 +368,7 @@ public sealed partial class MainForm : DpiForm
             if (IsCompactChat) SetPanel(false);
         }
         _activeConversation = id; ShowPeople(false, showList: false);
+        RefreshRemoteScreenCommand();
         var selected = _summaries.FirstOrDefault(item => item.Id == id);
         if (selected is not null) _chat.SelectConversation(new PersonName(selected.DisplayName, selected.Department),
             selected.Presence == PresenceStatus.Online, selected.Kind == ConversationKind.Group);
@@ -378,6 +385,7 @@ public sealed partial class MainForm : DpiForm
         ClearSharedFolders();
         _historyRead?.Cancel(); _historyRead?.Dispose(); _historyRead = null;
         _activeConversation = _boundConversation = _searchAnchor = null;
+        RefreshRemoteScreenCommand();
         _historyRequest++;
         _jumpedInLatest = false;
         _olderMessages = _visibleMessages = [];
@@ -454,7 +462,7 @@ public sealed partial class MainForm : DpiForm
                     _incomingPosition = incoming.Position;
                     NotifyIncoming(incoming.Messages);
                 }
-                _lastPresence = DateTime.UtcNow;
+                _lastPresence = Stopwatch.GetTimestamp();
             }
 
             if (id.HasValue && id == _activeConversation && anchor == _searchAnchor)
@@ -465,6 +473,7 @@ public sealed partial class MainForm : DpiForm
                 {
                     _chat.SelectConversation(new PersonName(current.DisplayName, current.Department), current.Presence == PresenceStatus.Online, current.Kind == ConversationKind.Group);
                     await RefreshSharedFoldersAsync(current);
+                    RefreshRemoteScreenCommand();
                     var refreshHistory = _boundRevision != revision || _boundConversation != id || _boundSearch != anchor || _boundOlder != previous;
                     if (refreshHistory)
                     {

@@ -40,7 +40,7 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
             string hash;
             using (var file = File.OpenRead(temp)) hash = FrameworkIO.Hex(await FrameworkIO.HashAsync(file, ct)).ToLowerInvariant();
             var target = BlobPath(hash); Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            // Replace atomically with the verified copy, including recovery from a damaged local blob.
+            // Publish once or reuse the existing verified blob, repairing only an invalid copy.
             await PublishSnapshotAsync(temp, target, hash, ct);
             // Remember only a recovery candidate. It must still match the original hash before reuse.
             if (contentType != FolderAttachment.MimeType)
@@ -113,18 +113,6 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         return await OpenMatchingAsync(target, hash, ct);
     }
 
-    private static async Task PublishSnapshotAsync(string temp, string target, string hash, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        try { FrameworkIO.PublishFile(temp, target); }
-        catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && File.Exists(target))
-        {
-            // Concurrent readers can lock an already valid blob. Reuse it without disrupting transfers.
-            using var existing = await OpenMatchingAsync(target, hash, ct);
-            if (existing is null) throw;
-            File.Delete(temp);
-        }
-    }
 
     private static async Task<FileStream?> OpenMatchingAsync(string path, string hash, CancellationToken ct)
     {
@@ -212,6 +200,8 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
     private async Task<string> DownloadWithKeyAsync(AttachmentDto file, byte[] fileKey, IProgress<FileProgress>? progress, CancellationToken ct)
     {
         var target = BlobPath(file.Sha256);
+        using var download = await _blobDownloads.EnterAsync(target, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         var transferId = FileTransferCrypto.TransferId(fileKey);
         progress?.Report(new(0, file.FileSize, AttachmentPhase.Verifying));
         using (var local = await OpenVerifiedLocalAsync(file.Sha256, ct))

@@ -15,8 +15,14 @@ internal static class UiInteraction
     private static Form? FindOwnedDialog(Form root, bool forOwnership)
     {
         foreach (var child in root.OwnedForms.Reverse())
-            if (child is not Forms.TransferCenterForm && child.Visible && !child.IsDisposed && (!forOwnership || child is not Forms.AttachmentOpenProgressForm))
-                return FindOwnedDialog(child, forOwnership) ?? child;
+        {
+            if (child is Forms.TransferCenterForm || !child.Visible || child.IsDisposed ||
+                (forOwnership && child is Forms.AttachmentOpenProgressForm)) continue;
+            var nested = FindOwnedDialog(child, forOwnership);
+            if (nested is not null) return nested;
+            // A compact chat toolbar dialog is intentionally modeless, unlike its real consent dialogs.
+            if (child is not Forms.ChatToolDialog) return child;
+        }
         return null;
     }
 

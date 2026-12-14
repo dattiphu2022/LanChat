@@ -1,5 +1,21 @@
 # Kết quả kiểm chứng LanChat
 
+## Cách đọc kết quả
+
+Các mục có phiên bản hoặc ngày bên dưới lưu kết quả của lần kiểm chứng tương ứng, không xác nhận bộ cài hay cây mã hiện tại đã nghiệm thu ở nơi sử dụng. Hướng dẫn hiện tại ở [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md). Thử nghiệm thu 2.0.0 theo [danh sách trên hai PC thật](ACCEPTANCE.md#bổ-sung-tiêu-chí-cho-cây-mã-200-hiện-tại).
+
+Kiểm thử dùng dữ liệu tổng hợp hoặc hai tiến trình trên một máy không chứng minh chất lượng chia sẻ/điều khiển, thời gian khôi phục, thiết bị nhập, DPI, hay tiêu thụ CPU/RAM trên mạng và máy thật. Với bộ cài cùng số phiên bản, đối chiếu tên, ngày build, hash và cây mã đã dùng trước khi gắn kết quả.
+
+## Kiểm chứng 2.0.0 ngày 14/12/2026
+
+- Build Release .NET Framework 4.8 trên Windows đạt với 0 lỗi và 1 cảnh báo đã có từ trước. Bộ kiểm thử Remote, UserGuide và WindowsUiTests đạt 220/220 trên cây mã trước khi chốt tài liệu phát hành; không lỗi, không bỏ qua. Rà soát độc lập đã kiểm tra chống dùng ảnh/trạng thái cũ và thao tác cũ sau thay đổi quyền.
+- Điều khiển vẫn là tính năng thử nghiệm dành cho desktop Windows thông thường với người chia sẻ trực tiếp cấp quyền. Kết quả mô phỏng không thay thế nghiệm thu trên hai máy vật lý, không xác nhận màn hình bảo mật/khóa hoặc ứng dụng nâng quyền.
+
+## Kiểm chứng hồi quy 1.2.18 ngày 12/12/2026
+
+- Lượt kiểm chứng độc lập trên Windows: bộ hồi quy sạch **367/367**, bộ chuyên biệt môi trường loopback có rào chắn **62/62**. Lượt toàn bộ trong môi trường rào chắn trước đó có 3 kết quả lỗi; con số 367/367 lấy từ lượt sạch. Đây là kết quả đã lưu ngày 12/12, không phải lượt chạy của lần sửa tài liệu.
+- Phạm vi gồm hiện diện, chấp thuận phiên điều khiển, mất kết nối/nối lại, tạm dừng đầu vào và truyền tệp. Không dùng để khẳng định bất kỳ EXE 1.2.18 nào có cùng mã đã thử. Điều khiển trên hai máy vật lý và hướng dẫn nhúng trong bộ cài mới vẫn cần nghiệm thu riêng.
+
 ## LanChat v1.2.1
 
 Kiểm thử ngày **17/11/2026** trên Windows với target .NET Framework 4.8.

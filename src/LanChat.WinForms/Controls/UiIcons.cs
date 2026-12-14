@@ -146,7 +146,69 @@ internal static class UiIcons
     };
 }
 
-internal sealed class IconButton : Button
+// Keep the native Button layout, input, accessibility and text/image painting. Only the
+// flat surface is clipped to a modest, DPI-aware radius; the hit area stays rectangular.
+internal class ModernButton : Button
+{
+    public ModernButton() => SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+
+    internal static GraphicsPath RoundedPath(RectangleF bounds, float radius)
+    {
+        var path = new GraphicsPath();
+        radius = Math.Max(0, Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2));
+        if (radius < 1) { path.AddRectangle(bounds); return path; }
+        var d = radius * 2;
+        path.AddArc(bounds.Left, bounds.Top, d, d, 180, 90);
+        path.AddArc(bounds.Right - d, bounds.Top, d, d, 270, 90);
+        path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+        path.AddArc(bounds.Left, bounds.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    protected virtual void PaintButton(PaintEventArgs e) => base.OnPaint(e);
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (FlatStyle != FlatStyle.Flat || SystemInformation.HighContrast || Width < 12 || Height < 12)
+        { PaintButton(e); return; }
+
+        var g = e.Graphics;
+        var state = g.Save();
+        using var outline = RoundedPath(new RectangleF(.5f, .5f, Width - 1, Height - 1), this.ScalePixels(7));
+        try
+        {
+            // Ancestor color supplies only the small outer corners. Never set Region: the native
+            // click/keyboard target, automations and full-size focus area remain unchanged.
+            var ancestor = Parent;
+            while (ancestor is not null && ancestor.BackColor.A == 0) ancestor = ancestor.Parent;
+            var surround = ancestor?.BackColor ?? Theme.Surface;
+            using (var outside = new SolidBrush(surround)) g.FillRectangle(outside, ClientRectangle);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var surface = new SolidBrush(BackColor)) g.FillPath(surface, outline);
+            g.SetClip(outline, CombineMode.Intersect);
+            PaintButton(e);
+        }
+        finally { g.Restore(state); }
+
+        // Native flat painting already supplies the straight edges and focus cue. Complete its
+        // border along the curved corners without changing preferred size or inner padding.
+        if (FlatAppearance.BorderSize > 0)
+        {
+            var edge = !Enabled && BackColor == Theme.Primary || FlatAppearance.BorderColor.IsEmpty ? Theme.Border : FlatAppearance.BorderColor;
+            var borderState = g.Save();
+            try
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using var pen = new Pen(edge, Math.Max(1, FlatAppearance.BorderSize));
+                g.DrawPath(pen, outline);
+            }
+            finally { g.Restore(borderState); }
+        }
+    }
+}
+
+internal sealed class IconButton : ModernButton
 {
     private bool _showBadge;
     internal bool ShowBadge
@@ -155,10 +217,10 @@ internal sealed class IconButton : Button
         set { if (_showBadge == value) return; _showBadge = value; Invalidate(); }
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void PaintButton(PaintEventArgs e)
     {
-        if (!Enabled && Theme.IsDark && FlatStyle == FlatStyle.Flat) PaintDisabled(e.Graphics);
-        else base.OnPaint(e);
+        if (!Enabled && (Theme.IsDark || BackColor == Theme.Primary) && FlatStyle == FlatStyle.Flat && !SystemInformation.HighContrast) PaintDisabled(e.Graphics);
+        else base.PaintButton(e);
         if (_showBadge)
         {
             var size = this.ScalePixels(7);
@@ -168,7 +230,7 @@ internal sealed class IconButton : Button
 
     private void PaintDisabled(Graphics graphics)
     {
-        using var fill = new SolidBrush(BackColor);
+        using var fill = new SolidBrush(BackColor == Theme.Primary ? Theme.Selection : BackColor);
         graphics.FillRectangle(fill, ClientRectangle);
         if (FlatAppearance.BorderSize > 0)
         {
@@ -239,6 +301,7 @@ internal sealed class IconTabControl : TabControl
     {
         _icons = icons;
         UpdateImages();
+        ApplyTheme();
     }
 
     public TabPage CreatePage(string text, UiIcon icon)
@@ -265,25 +328,31 @@ internal sealed class IconTabControl : TabControl
 
     internal void ApplyTheme()
     {
-        DrawMode = Theme.IsDark ? TabDrawMode.OwnerDrawFixed : TabDrawMode.Normal;
+        DrawMode = SystemInformation.HighContrast ? TabDrawMode.Normal : TabDrawMode.OwnerDrawFixed;
         Invalidate();
     }
 
     protected override void OnDrawItem(DrawItemEventArgs e)
     {
-        if (!Theme.IsDark || e.Index < 0 || e.Index >= TabPages.Count) { base.OnDrawItem(e); return; }
+        if (SystemInformation.HighContrast || e.Index < 0 || e.Index >= TabPages.Count) { base.OnDrawItem(e); return; }
         var page = TabPages[e.Index];
         var bounds = e.Bounds;
         using var fill = new SolidBrush(e.Index == SelectedIndex ? Theme.Selection : Theme.Surface);
         e.Graphics.FillRectangle(fill, bounds);
+        if (e.Index == SelectedIndex)
+        {
+            var lineHeight = Math.Max(1, this.ScalePixels(2));
+            using var accent = new SolidBrush(Theme.Blue);
+            e.Graphics.FillRectangle(accent, bounds.Left, bounds.Bottom - lineHeight, bounds.Width, lineHeight);
+        }
         var color = Enabled ? Theme.Ink : Theme.Disabled;
         if (page.ImageIndex >= 0 && page.ImageIndex < _icons.Length)
         {
             var icon = UiIcons.Get(_icons[page.ImageIndex], this.ScalePixels(16), color);
-            e.Graphics.DrawImageUnscaled(icon, bounds.Left + 4, bounds.Top + (bounds.Height - icon.Height) / 2);
-            bounds.X += icon.Width + 8; bounds.Width -= icon.Width + 8;
+            e.Graphics.DrawImageUnscaled(icon, bounds.Left + this.ScalePixels(3), bounds.Top + (bounds.Height - icon.Height) / 2);
+            var inset = icon.Width + this.ScalePixels(5); bounds.X += inset; bounds.Width -= inset;
         }
-        TextRenderer.DrawText(e.Graphics, page.Text, Font, bounds, color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(e.Graphics, page.Text, Font, bounds, color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
     }
 

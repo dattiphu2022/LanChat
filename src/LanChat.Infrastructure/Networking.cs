@@ -251,7 +251,7 @@ public sealed class WireProtocol
 public sealed class PeerTransport(WireProtocol wire, ChatStore store, FaultInjection faults, ClusterTls tls) : IPeerTransport, IClusterTransport
 {
     private async Task<NetworkEnvelope> RequestAsync<T>(string address, int port, string type, T body, CancellationToken ct,
-        NodeInfoDto? discovery = null, Guid? expectedNode = null, TimeSpan? attemptTimeout = null)
+        NodeInfoDto? discovery = null, Guid? expectedNode = null, TimeSpan? attemptTimeout = null, Guid? sourceNode = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(attemptTimeout ?? TimeSpan.FromSeconds(type == "ControlProposal" ? 8 : 4));
@@ -261,7 +261,7 @@ public sealed class PeerTransport(WireProtocol wire, ChatStore store, FaultInjec
         if (discovery is not null) timeout.CancelAfter(750);
         using var abort = timeout.Token.Register(() => client.Close());
         using var stream = await tls.ConnectAsync(client.GetStream(), timeout.Token);
-        var source = discovery?.NodeId ?? (await store.GetIdentityAsync(timeout.Token)).NodeId;
+        var source = sourceNode ?? discovery?.NodeId ?? (await store.GetIdentityAsync(timeout.Token)).NodeId;
         var requestId = LanChat.Domain.AppIdentity.NewId();
         await WireProtocol.WriteAsync(stream, wire.Encode(source, type, body, requestId), timeout.Token);
         var response = await wire.ReadTcpResponseAsync(stream, source, requestId, type + "Response", timeout.Token, expectedNode).ConfigureAwait(false);
@@ -283,6 +283,39 @@ public sealed class PeerTransport(WireProtocol wire, ChatStore store, FaultInjec
         if (info.NodeId != response.SourceNodeId) throw new InvalidDataException("Sai định danh peer.");
         return info;
     }
+    internal async Task<bool> ProbeKnownPeerAsync(PeerEndpoint peer, NodeInfoDto self, CancellationToken ct)
+    {
+        faults.ThrowIfBlocked(peer.NodeId);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        var preferred = store.GetPreferredPeerEndpoint(peer, deadline.Token);
+        var routes = store.GetAlternatePeerEndpoints(preferred, deadline.Token).Prepend(preferred);
+        var caller = JsonSerializer.SerializeToElement(self).EnumerateObject().ToDictionary(property => property.Name, property => property.Value);
+        caller["PresenceProbe"] = JsonSerializer.SerializeToElement(true);
+        foreach (var route in routes)
+        {
+            if (deadline.IsCancellationRequested) break;
+            if (!IPAddress.TryParse(route.Address, out var address) || address.AddressFamily != AddressFamily.InterNetwork ||
+                address.Equals(IPAddress.Any) || address.Equals(IPAddress.Broadcast) || address.GetAddressBytes()[0] >= 224 ||
+                route.Port is < 1024 or > 65535)
+                continue;
+            try
+            {
+                // A signed caller refreshes both sides even on a one-way link. Older v4 receivers
+                // ignore the JSON-only marker and use the existing signed NodeInfo path.
+                var response = await RequestAsync(route.Address, route.Port, "NodeInfo", caller,
+                    deadline.Token, expectedNode: peer.NodeId, attemptTimeout: TimeSpan.FromMilliseconds(950),
+                    sourceNode: self.NodeId).ConfigureAwait(false);
+                await store.VerifyPresenceReplyAsync(WireProtocol.Payload<NodeInfoDto>(response), preferred, route, deadline.Token)
+                    .ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception ex) when (IsRouteFailure(ex, ct)) { }
+        }
+        ct.ThrowIfCancellationRequested();
+        return false;
+    }
+
     public async Task<T> CallAsync<T>(PeerEndpoint peer, string type, object payload, CancellationToken ct)
     {
         faults.ThrowIfBlocked(peer.NodeId);
@@ -409,7 +442,10 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                             {
                                 var caller = WireProtocol.Payload<NodeInfoDto>(request);
                                 if (caller.NodeId != request.SourceNodeId) throw new InvalidDataException("Sai định danh peer.");
-                                await store.ObservePeerAsync(caller, remoteAddress, ChatStore.PeerObservation.Connection, timeout.Token);
+                                if (request.MessageType == "NodeInfo" && body.RootElement.TryGetProperty("PresenceProbe", out var probe) &&
+                                    probe.ValueKind == JsonValueKind.True)
+                                    await store.ObservePresenceCallerAsync(caller, remoteAddress, timeout.Token).ConfigureAwait(false);
+                                else await store.ObservePeerAsync(caller, remoteAddress, ChatStore.PeerObservation.Connection, timeout.Token);
                             }
                         response = request.MessageType == "NodeInfo" ? await store.GetNodeInfoAsync(timeout.Token) :
                             await services.GetRequiredService<IDistributedStore>().GetDigestAsync(timeout.Token);
@@ -434,6 +470,14 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                         timeout.CancelAfter(TimeSpan.FromMinutes(30));
                         await services.GetRequiredService<PeerFileTransferService>().RelayFileAsync(WireProtocol.Payload<FileRelayRequest>(request),
                             request.SourceNodeId, stream, localNodeId, request.RequestId, timeout.Token);
+                        return;
+                    case RemoteScreenService.RequestType:
+                    case RemoteScreenService.PilotType:
+                    case RemoteScreenService.DesktopType:
+                    case RemoteScreenService.DesktopResumeType:
+                        timeout.CancelAfter(request.MessageType is RemoteScreenService.DesktopType or RemoteScreenService.DesktopResumeType
+                            ? Timeout.InfiniteTimeSpan : TimeSpan.FromMinutes(16));
+                        await services.GetRequiredService<RemoteScreenService>().ServeAsync(client, stream, request, timeout.Token).ConfigureAwait(false);
                         return;
                     case SharedFolderService.ReadRequest:
                         timeout.CancelAfter(TimeSpan.FromMinutes(30));

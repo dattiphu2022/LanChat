@@ -1,6 +1,6 @@
 # Bộ cài LanChat cho Windows 10 và 11 x64
 
-Cài Inno Setup 6.3 trở lên trên máy build. Bộ cài chạy theo tài khoản hiện tại và dùng .NET Framework 4.8 trên Windows 10 từ phiên bản 1903 (build 18362) và Windows 11.
+Máy build cần Inno Setup 6.3 trở lên và SDK hỗ trợ C# 13 cùng reference assemblies .NET Framework 4.8. Máy sử dụng cần Windows 10 từ phiên bản 1903 (build 18362) hoặc Windows 11 x64 đã có .NET Framework 4.8. Bộ cài chạy theo tài khoản hiện tại, mặc định cài vào `%LOCALAPPDATA%\Programs\LanChat`; không dùng .NET 9 runtime để chạy ứng dụng.
 
 ## Phát hành công khai từ Visual Studio
 
@@ -8,7 +8,7 @@ Cài Inno Setup 6.3 trở lên trên máy build. Bộ cài chạy theo tài kho�
 2. Mở `LanChat.sln`. Trong **Solution Explorer**, nhấp phải project **LanChat.WinForms → Publish**.
 3. Chọn profile **PublicRelease** và bấm **Publish**. Chờ thông báo `Public publish ready` trong **Output**.
 4. Mở [LanChat.Public.iss](LanChat.Public.iss) trong Inno Setup Compiler. Chọn **Build → Compile** để tạo `artifacts/public-release/installer/LanChat-Setup-Windows-x64.exe`.
-5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v1.2.18`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
+5. Tạo và xác minh bộ cài có chữ ký theo mục [Ký số phát triển](#ký-số-phát-triển-trước-khi-phát-hành). Push commit đã dùng để build và gắn tag trùng phiên bản, chẳng hạn `v2.0.0`. Tạo release ổn định từ tag đó, đính kèm `LanChat-Setup-Windows-x64.exe` và chọn **Set as latest release**. [GitHub Releases](https://github.com/dattiphu2022/LanChat/releases)
 
 Profile **PublicRelease** kiểm tra tài nguyên và tệp cấp mã mạng trước khi chuẩn bị bộ cài. `LanChat.Public.iss` lấy phiên bản và đường dẫn ứng dụng từ lần publish công khai thành công gần nhất. Với bản cập nhật, tăng phiên bản trong code rồi lặp lại Publish, Compile và tải EXE lên một tag mới.
 
@@ -40,7 +40,9 @@ Từ v1.2.7, build trên máy phát triển có thể tự ký EXE bằng SignTo
 
 ## Đóng gói nội bộ
 
-Publish dự án `LanChat.WinForms` bằng **FolderProfile** hoặc chạy `dotnet publish src/LanChat.WinForms -c Release` để biên dịch `LanChat.iss` và tạo bộ cài trong `artifacts/installer`. File `LanChat.iss` dùng thư mục từ lần publish nội bộ có tạo bộ cài gần nhất khi bạn mở và bấm **Compile** trong Inno Setup.
+Publish dự án `LanChat.WinForms` bằng **FolderProfile** hoặc chạy `dotnet publish src/LanChat.WinForms -c Release` để biên dịch `LanChat.iss` và tạo bộ cài trong `artifacts/installer`. File `LanChat.iss` dùng thư mục từ lần publish nội bộ có tạo bộ cài gần nhất khi bạn mở và bấm **Compile** trong Inno Setup. Tên EXE nội bộ lấy theo cấu hình lúc đóng gói; kiểm tra đường dẫn mà lần build thực sự báo. Tên mặc định trong script Inno có hậu tố phiên bản sản phẩm, chẳng hạn `LanChat-Setup-Windows-x64-2.0.0.exe`. Bộ cài dùng các DLL đã đóng gói và .NET Framework 4.8 có sẵn trên Windows được hỗ trợ; không tải thành phần từ Internet trong khi cài.
+
+Để bàn giao một bản thử, ghi rõ phiên bản, ngày build, hash, tình trạng chữ ký và cây mã dùng để build. Không coi hai EXE cùng phiên bản là hai tệp giống nhau. Bộ cài test đóng gói lại mà không tăng phiên bản không được tự động chào như bản nâng cấp: nếu được duyệt cài thử thì thoát LanChat từ khay hệ thống và chạy EXE đã xác minh. Không đưa bộ cài thử lên GitHub hoặc nguồn cập nhật LAN dùng chung.
 
 Nếu Inno Setup ở vị trí tùy chỉnh, dùng `-p:InnoSetupCompiler="C:/duong-dan/ISCC.exe"` khi chạy `dotnet publish`. Dùng `-p:BuildInstaller=false` để chỉ xuất thư mục WinForms.
 

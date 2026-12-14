@@ -282,9 +282,11 @@ public sealed class ConversationListControl : UserControl
         filters.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _filters = new[] { "Tất cả", "Chưa đọc", "@ Tôi", "Đã ghim" }.Select((text, index) =>
         {
-            var button = new Button { Text = text, AccessibleName = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, AutoEllipsis = true, Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat,
+            var button = new ModernButton { Text = text, AccessibleName = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, AutoEllipsis = true, Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat,
                 Font = Theme.GetFont(9, false), Margin = new Padding(1), Padding = new Padding(1, 4, 1, 4), Cursor = Cursors.Hand };
             button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.MouseOverBackColor = Theme.Selection;
+            button.FlatAppearance.MouseDownBackColor = Theme.Adapt(Color.FromArgb(213, 229, 252));
             button.Click += (_, _) => { _filter = index; Bind(_source, _activeKey); };
             filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, new[] { 20f, 32f, 20f, 28f }[index])); filters.Controls.Add(button, index, 0);
             return button;

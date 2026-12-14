@@ -11,6 +11,8 @@ public sealed partial class MainForm
     private CancellationTokenSource? _sharedFolderOpen;
     private Guid? _sharedFolderConversation;
     private long _sharedFolderRevision = -1;
+    private SharedFolder[] _sharedFolderItems = [];
+    private SharedFoldersDialog? _sharedFolderDialog;
 
 #if DEBUG
     internal Func<string?>? SharedFolderPickerForVerification { get; set; }
@@ -22,27 +24,67 @@ public sealed partial class MainForm
     {
         _sharedFolders = _services.GetService<ISharedFolderService>();
         if (_sharedFolders is null) return;
-        _chat.SharedFolders.ShareRequested += async id => await RunUiAsync(() => ShareFolderAsync(id), userOperation: true);
-        _chat.SharedFolders.CommandRequested += async (folder, command) => await RunUiAsync(() => ManageSharedFolderAsync(folder, command), userOperation: true);
-        VisibleChanged += (_, _) => { if (!Visible) _sharedFolderOpen?.Cancel(); };
+        _chat.SharedFolderActionsRequested += ShowSharedFoldersDialog;
+        VisibleChanged += (_, _) => { if (!Visible) { _sharedFolderOpen?.Cancel(); CloseSharedFoldersDialog(); } };
+        Disposed += (_, _) => CloseSharedFoldersDialog();
     }
+
+    private void ShowSharedFoldersDialog()
+    {
+        if (_sharedFolders is null || _activeConversation is not { } id || !IsCurrentSharedFolderChat(id) ||
+            _summaries.FirstOrDefault(item => item.Id == id) is not { Kind: ConversationKind.Direct } current) return;
+        if (_sharedFolderDialog is { } existing && existing.Conversation == id) { existing.Activate(); return; }
+        CloseSharedFoldersDialog();
+        CloseRemoteActions();
+        var dialog = new SharedFoldersDialog(id, current.DisplayName);
+        _sharedFolderDialog = dialog;
+        dialog.FormClosed += (_, _) => { if (ReferenceEquals(_sharedFolderDialog, dialog)) _sharedFolderDialog = null; };
+        dialog.Panel.ShareRequested += async chat =>
+        {
+            if (ReferenceEquals(_sharedFolderDialog, dialog) && chat == id && IsCurrentSharedFolderChat(id))
+                await RunUiAsync(() => ShareFolderAsync(chat), userOperation: true);
+        };
+        dialog.Panel.CommandRequested += async (folder, command) =>
+        {
+            if (ReferenceEquals(_sharedFolderDialog, dialog) && folder.ConversationId == id && IsCurrentSharedFolderChat(id))
+                await RunUiAsync(() => ManageSharedFolderAsync(folder, command), userOperation: true);
+        };
+        dialog.Panel.Bind(id, _sharedFolderConversation == id ? _sharedFolderItems : []);
+        dialog.Show(TopLevelControl as Form ?? FindForm());
+    }
+
+    private void CloseSharedFoldersDialog()
+    {
+        var dialog = _sharedFolderDialog;
+        _sharedFolderDialog = null;
+        dialog?.Close();
+    }
+
+    private Control SharedFolderDialogContext(Guid id) =>
+        _sharedFolderDialog is { Disposing: false, IsDisposed: false } dialog && dialog.Conversation == id ? dialog : this;
 
     private void ClearSharedFolders()
     {
         _sharedFolderOpen?.Cancel();
         _sharedFolderConversation = null;
         _sharedFolderRevision = -1;
-        _chat.SharedFolders.Bind(null, []);
+        _sharedFolderItems = [];
+        CloseSharedFoldersDialog();
+        _chat.SetSharedFoldersAvailable(false);
     }
 
     private async Task RefreshSharedFoldersAsync(ConversationSummary current)
     {
-        if (_sharedFolders is null || current.Kind != ConversationKind.Direct) { ClearSharedFolders(); return; }
+        if (_sharedFolders is null || current.Kind != ConversationKind.Direct || !IsCurrentSharedFolderChat(current.Id))
+        { ClearSharedFolders(); return; }
+        _chat.SetSharedFoldersAvailable(true, _sharedFolderItems.Length, _sharedFolderItems.Count(folder => folder.IsPinned));
         var revision = _store.Revision;
         if (_sharedFolderConversation == current.Id && _sharedFolderRevision == revision) return;
         var folders = await _sharedFolders.ListAsync(current.Id, _lifetime.Token);
-        if (IsDisposed || current.Id != _activeConversation) return;
-        _chat.SharedFolders.Bind(current.Id, folders);
+        if (!IsCurrentSharedFolderChat(current.Id)) return;
+        _sharedFolderItems = folders;
+        _chat.SetSharedFoldersAvailable(true, folders.Length, folders.Count(folder => folder.IsPinned));
+        if (_sharedFolderDialog?.Conversation == current.Id) _sharedFolderDialog.Panel.Bind(current.Id, folders);
         _sharedFolderConversation = current.Id;
         _sharedFolderRevision = revision;
     }
@@ -54,19 +96,19 @@ public sealed partial class MainForm
     {
         if (_sharedFolders is null || !IsCurrentSharedFolderChat(conversation) ||
             _summaries.FirstOrDefault(item => item.Id == conversation) is not { Kind: ConversationKind.Direct } current) return;
-        var path = PickSharedFolder(current.DisplayName);
+        var path = PickSharedFolder(current.DisplayName, SharedFolderDialogContext(conversation));
         if (path is null || !IsCurrentSharedFolderChat(conversation)) return;
         await Task.Run(() => _sharedFolders.ShareAsync(conversation, path, _lifetime.Token), _lifetime.Token);
         await RefreshAsync();
     }
 
-    private string? PickSharedFolder(string recipient)
+    private string? PickSharedFolder(string recipient, Control source)
     {
 #if DEBUG
         if (SharedFolderPickerForVerification is { } pick) return pick();
 #endif
         using var picker = new FolderPickerDialog { Title = "Chọn thư mục để chia sẻ chỉ đọc" };
-        var owner = UiInteraction.Owner(this);
+        var owner = UiInteraction.Owner(source);
         if (picker.ShowDialog(owner) != DialogResult.OK || picker.SelectedPath is not string path) return null;
         var name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar));
         var confirm = MessageBox.Show(owner, $"Chia sẻ thư mục “{name}” cho {recipient}?\n\nNgười nhận có thể tải nội dung mới mỗi khi mở thư mục.",
@@ -87,8 +129,9 @@ public sealed partial class MainForm
                 await _sharedFolders.SetPinnedAsync(folder.ConversationId, folder.Id, !folder.IsPinned, ct);
                 break;
             case SharedFolderCommand.Revoke:
-                if (MessageBox.Show(UiInteraction.Owner(this), $"Ngừng chia sẻ “{folder.Name}” với người nhận?",
-                    "Ngừng chia sẻ", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                if (MessageBox.Show(UiInteraction.Owner(SharedFolderDialogContext(folder.ConversationId)), $"Ngừng chia sẻ “{folder.Name}” với người nhận?",
+                    "Ngừng chia sẻ", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes ||
+                    !IsCurrentSharedFolderChat(folder.ConversationId)) return;
                 await _sharedFolders.RevokeAsync(folder.ConversationId, folder.Id, ct);
                 break;
             case SharedFolderCommand.Clear:

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.2.18"
+  #define AppVersion "2.0.0"
 #endif
 #ifndef PublishDir
   #if FileExists("PublishDir.local.iss")
@@ -13,7 +13,7 @@
 #endif
 #define AppExe "LanChat.WinForms.exe"
 #ifndef SetupOutputName
-  #define SetupOutputName "LanChat-Setup-Windows-x64-1711"
+  #define SetupOutputName "LanChat-Setup-Windows-x64-" + AppVersion
 #endif
 #ifndef SetupOutputDirectory
   #define SetupOutputDirectory "..\artifacts\installer"

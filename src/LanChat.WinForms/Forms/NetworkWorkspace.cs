@@ -24,6 +24,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
     private readonly List<Button> _actions = [];
     private readonly List<Button> _networkActions = [];
     private bool _busy, _exiting, _closed, _exitRequested;
+    private bool _hiddenToTray;
+    internal bool TraySessionVisibleIndicatorAllowed => _hiddenToTray && !_exiting && !_closed && !_exitRequested;
     private bool _restartAsAdministrator;
     internal bool RestartAsAdministrator { get; private set; }
 
@@ -107,7 +109,7 @@ internal sealed partial class NetworkWorkspace : DpiForm
         _tabs.SelectedIndexChanged += async (_, _) => await MarkSelectedReadAsync();
         Resize += (_, _) =>
         {
-            if (WindowState == FormWindowState.Minimized) Hide();
+            if (WindowState == FormWindowState.Minimized) HideToTray();
             else _restoreState = WindowState;
         };
         _unreadReminder.Tick += (_, _) => ShowUnreadReminder();
@@ -128,10 +130,19 @@ internal sealed partial class NetworkWorkspace : DpiForm
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    private void HideToTray()
+    {
+        if (_exiting || _exitRequested || IsDisposed) return;
+        // Mark only intentional tray hides, before child VisibleChanged runs.
+        _hiddenToTray = true;
+        Hide();
+    }
+
     private void RestoreWindow()
     {
         if (_exiting) return;
         Show(); WindowState = _restoreState;
+        _hiddenToTray = false;
         (UiInteraction.ForegroundDialog(this) ?? this).Activate();
     }
 
@@ -201,7 +212,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
             tab = _tabs.CreatePage(entry.Name, UiIcon.Network);
             tab.Tag = entry.Id;
             view.EmbedInWorkspace((conversationId, messageId, title, body) => ShowNotification(entry.Id, conversationId, messageId, title, body),
-                () => Visible && WindowState != FormWindowState.Minimized && _tabs.SelectedTab == tab);
+                () => Visible && WindowState != FormWindowState.Minimized && _tabs.SelectedTab == tab,
+                () => TraySessionVisibleIndicatorAllowed && _tabs.SelectedTab == tab && _running.ContainsKey(entry.Id));
             view.ApplyPreferences(_catalog.UiPreferences);
             view.ManageNetworksRequested += async () => await RunAsync(ManageAsync);
             view.ActivateNetworkRequested += () =>
@@ -500,7 +512,7 @@ internal sealed partial class NetworkWorkspace : DpiForm
         e.Cancel = true;
         if (e.CloseReason == CloseReason.UserClosing && !_exitRequested && !_exiting)
         {
-            if (!_busy || _scan is not null) Hide();
+            if (!_busy || _scan is not null) HideToTray();
             return;
         }
         if (_exiting) return;

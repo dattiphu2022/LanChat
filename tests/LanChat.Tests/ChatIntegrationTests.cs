@@ -255,8 +255,9 @@ public sealed class ChatIntegrationTests
         await using var a = new TestNode(cluster, secret, "A"); await using var b = new TestNode(cluster, secret, "B");
         await a.InitializeAsync(); await b.InitializeAsync(); var peer = await b.Store.GetNodeInfoAsync();
         await a.Store.RememberPeerAsync(peer, "10.0.0.2"); var first = await a.Store.OpenDirectAsync(peer.User.Id);
-        using (var db = a.Host.Services.GetRequiredService<ChatDatabase>().Open())
-            db.Execute("UPDATE PeerNodes SET LastSeenTicks=$0", DateTime.UtcNow.AddMinutes(-1).Ticks);
+        var presence = a.Host.Services.GetRequiredService<ChatStore>().PeerPresence;
+        var expired = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency * 60;
+        presence.Timestamp = () => expired;
         Assert.Equal(PresenceStatus.Offline, Assert.Single(await a.Store.GetUsersAsync()).Presence);
         var profile = await b.Store.GetProfileAsync();
         profile.DisplayName = "Tên khác";

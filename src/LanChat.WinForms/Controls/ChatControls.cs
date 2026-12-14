@@ -9,17 +9,22 @@ namespace LanChat.WinForms.Controls;
 
 public sealed class MessageBubbleControl : UserControl
 {
-    private static readonly (Color Background, Color Ink)[] SenderColors =
-    [
-        (Color.FromArgb(221, 233, 255), Color.FromArgb(37, 78, 161)),
-        (Color.FromArgb(218, 239, 231), Color.FromArgb(26, 100, 77)),
-        (Color.FromArgb(242, 229, 252), Color.FromArgb(107, 56, 137)),
-        (Color.FromArgb(251, 232, 219), Color.FromArgb(144, 69, 35)),
-        (Color.FromArgb(252, 226, 235), Color.FromArgb(143, 56, 88))
-    ];
     private static readonly Color SentBackground = Color.FromArgb(237, 244, 255);
     private static readonly Color SentBorder = Color.FromArgb(201, 219, 245);
     private static readonly Color SystemBackground = Color.FromArgb(235, 240, 247);
+
+    /// <summary>Các màu nền và chữ của bubble, dùng cho tin nhắn của người gửi khác.</summary>
+    private static readonly (Color Background, Color Ink)[] DefaultSenderColors =
+    [
+        (Color.FromArgb(221, 233, 255), Color.FromArgb(37, 78, 161)),   // Xanh dương
+        (Color.FromArgb(218, 239, 231), Color.FromArgb(26, 100, 77)),   // Xanh lá
+        (Color.FromArgb(242, 229, 252), Color.FromArgb(107, 56, 137)),  // Tím
+        (Color.FromArgb(251, 232, 219), Color.FromArgb(144, 69, 35)),   // Nâu cam
+        (Color.FromArgb(252, 226, 235), Color.FromArgb(143, 56, 88))    // Hồng
+    ];
+
+    /// <summary>Lấy danh sách màu bubble cho người gửi. Ghi đè trong lớp dẫn xuất (nếu class không sealed).</summary>
+    protected (Color Background, Color Ink)[] SenderColors => DefaultSenderColors;
     private readonly TableLayoutPanel _card = new() { ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
     private readonly PersonNameLabel _sender = Theme.NameLabel("", 9, true);
     private readonly ReplyQuoteControl _quote = new();
@@ -34,7 +39,15 @@ public sealed class MessageBubbleControl : UserControl
     private (int Maximum, int Gutter, int AvatarSpace) _layoutConstraints;
     private readonly ContextMenuStrip _menu = new ThemeMenuStrip();
     private readonly ContextMenuStrip _reactionMenu = new ThemeMenuStrip();
-    private readonly CheckBox _select = new() { Visible = false, AutoSize = false, AccessibleName = "Chọn tin nhắn", Margin = Padding.Empty };
+    private readonly CheckBox _select = new()
+    {
+        Visible = false,
+        AutoSize = false,
+        AccessibleName = "Chọn tin nhắn",
+        AccessibleRole = AccessibleRole.CheckButton,
+        AccessibleDescription = "Nhấn để chọn hoặc bỏ chọn tin nhắn",
+        Margin = Padding.Empty
+    };
     private bool _selectionMode, _selected, _settingSelection;
     internal event Action<Guid, bool>? SelectionChanged;
     private ChatMessage? _message;
@@ -306,29 +319,54 @@ public sealed class MessageBubbleControl : UserControl
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (_separateBefore)
-        {
-            using var divider = new SolidBrush(Theme.Border);
-            e.Graphics.FillRectangle(divider, this.ScalePixels(8), 0, Math.Max(0, Width - this.ScalePixels(16)), 1);
-        }
-        if (_bubbleBounds.Width <= 1 || _bubbleBounds.Height <= 1) return;
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        if (e.ClipRectangle.IntersectsWith(Rectangle.Inflate(_bubbleBounds, 1, 1)))
-        {
-            var bounds = _bubbleBounds;
-            bounds.Width--; bounds.Height--;
-            var diameter = Math.Min(this.ScalePixels(12), Math.Min(bounds.Width, bounds.Height));
-            var shape = _drawing.RoundedOutline(bounds, diameter);
-            using var fill = new SolidBrush(_card.BackColor);
-            using var edge = new Pen(_highlighted || _selected ? Theme.Blue : _unread ? Color.FromArgb(151, 183, 231) : Theme.Adapt(_border), _highlighted || _selected ? 2 : 1);
-            e.Graphics.FillPath(fill, shape);
-            e.Graphics.DrawPath(edge, shape);
-        }
+        DrawDividerLine(e.Graphics);
+        DrawBubbleBackground(e.Graphics);
+        DrawAvatar(e.Graphics);
+    }
 
-        if (_avatarBounds.IsEmpty || !e.ClipRectangle.IntersectsWith(_avatarBounds)) return;
-        using var avatar = new SolidBrush(_avatarColor.Background);
-        e.Graphics.FillEllipse(avatar, _avatarBounds);
-        TextRenderer.DrawText(e.Graphics, _initials, _sender.Font, _avatarBounds, _avatarColor.Ink,
+    private void DrawDividerLine(Graphics g)
+    {
+        if (!_separateBefore) return;
+        var y = this.ScalePixels(8);
+        var width = Math.Max(0, Width - this.ScalePixels(16));
+        if (width <= 0) return;
+        using var divider = new SolidBrush(Theme.Border);
+        g.FillRectangle(divider, this.ScalePixels(8), y, width, 1);
+    }
+
+    private void DrawBubbleBackground(Graphics g)
+    {
+        if (_bubbleBounds.Width <= 1 || _bubbleBounds.Height <= 1) return;
+
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        if (!g.ClipBounds.IntersectsWith(Rectangle.Inflate(_bubbleBounds, 1, 1))) return;
+
+        var diameter = Math.Min(this.ScalePixels(12), Math.Min(_bubbleBounds.Width, _bubbleBounds.Height));
+        var path = _drawing.RoundedOutline(_bubbleBounds, diameter);
+
+        using var fill = new SolidBrush(_card.BackColor);
+        g.FillPath(fill, path);
+
+        var borderColor = (_highlighted, _selected) switch
+        {
+            (true, _) => Theme.Blue,
+            (false, true) => Theme.Blue,
+            _ => _unread ? Color.FromArgb(151, 183, 231) : Theme.Adapt(_border)
+        };
+        var borderWidth = (_highlighted, _selected) switch { (true, _) => 2f, (false, true) => 2f, _ => 1f };
+        using var edge = new Pen(borderColor, borderWidth);
+        g.DrawPath(edge, path);
+    }
+
+    private void DrawAvatar(Graphics g)
+    {
+        if (_avatarBounds.IsEmpty || g.ClipBounds.IsEmpty) return;
+        if (!g.ClipBounds.IntersectsWith(_avatarBounds)) return;
+
+        using var brush = new SolidBrush(_avatarColor.Background);
+        g.FillEllipse(brush, _avatarBounds);
+
+        TextRenderer.DrawText(g, _initials, _sender.Font, _avatarBounds, _avatarColor.Ink,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
     }
 
@@ -1228,7 +1266,6 @@ public sealed partial class ChatInputControl : UserControl
 
 public sealed class ChatViewControl : UserControl
 {
-    internal SharedFoldersPanel SharedFolders { get; } = new();
     private readonly PersonNameLabel _title = Theme.NameLabel("Chào mừng đến LanChat", 14, true);
     private readonly Label _subtitle = Theme.Label("Chọn một người trong mạng nội bộ để bắt đầu trò chuyện.");
     private readonly MessageListControl _messages = new();
@@ -1242,6 +1279,32 @@ public sealed class ChatViewControl : UserControl
     private readonly Button _find = Theme.Secondary("Tìm tin", UiIcon.Search);
     private readonly Button _info = Theme.Secondary("Thông tin", UiIcon.Info);
     private readonly Button _selectMessages = Theme.Secondary("Chọn nhiều", UiIcon.Check);
+    private readonly IconButton _remoteEntry = Theme.Secondary("Điều khiển", UiIcon.Network);
+    private readonly IconButton _foldersEntry = Theme.Secondary("Thư mục", UiIcon.Folder);
+    private readonly ToolTip _chatToolTips = new();
+    internal event Action? RemoteActionsRequested, SharedFolderActionsRequested;
+
+    internal void SetRemoteAvailable(bool available) => _remoteEntry.Visible = available;
+
+    internal void SetRemoteArmed(bool armed, bool accent)
+    {
+        var notice = armed ? "Đang cho phép người trong chat này điều khiển" : null;
+        _remoteEntry.ForeColor = armed && accent ? Theme.Error : Theme.Ink;
+        _remoteEntry.ShowBadge = armed;
+        _remoteEntry.AccessibleDescription = notice;
+        var tip = notice ?? _remoteEntry.AccessibleName;
+        if (_chatToolTips.GetToolTip(_remoteEntry) != tip) _chatToolTips.SetToolTip(_remoteEntry, tip);
+    }
+
+    internal void SetSharedFoldersAvailable(bool available, int total = 0, int pinned = 0)
+    {
+        _foldersEntry.Visible = available;
+        _foldersEntry.ShowBadge = pinned > 0;
+        var count = total == 0 ? null : $"{total} thư mục · {pinned} đã ghim";
+        _foldersEntry.AccessibleDescription = count;
+        var tip = count is null ? _foldersEntry.AccessibleName : _foldersEntry.AccessibleName + " · " + count;
+        if (_chatToolTips.GetToolTip(_foldersEntry) != tip) _chatToolTips.SetToolTip(_foldersEntry, tip);
+    }
     private readonly TableLayoutPanel _selectionBar = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
         ColumnCount = 1, RowCount = 2, Visible = false, Margin = Padding.Empty, Padding = new Padding(8, 2, 8, 2), BackColor = Theme.Surface };
     private readonly TableLayoutPanel _selectionActions = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -1269,21 +1332,34 @@ public sealed class ChatViewControl : UserControl
     public ChatViewControl()
     {
         Dock = DockStyle.Fill;
-        var layout = Theme.Stack(8);
-        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = Padding.Empty };
+        var layout = Theme.Stack(7);
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 7, RowCount = 1, Margin = Padding.Empty };
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _back.Visible = false; _back.Click += (_, _) => BackRequested?.Invoke();
-        header.Controls.Add(_back, 0, 0); header.Controls.Add(_title, 1, 0); header.Controls.Add(_selectMessages, 2, 0); header.Controls.Add(_find, 3, 0); header.Controls.Add(_info, 4, 0);
+        header.Controls.Add(_back, 0, 0); header.Controls.Add(_title, 1, 0); header.Controls.Add(_selectMessages, 2, 0); header.Controls.Add(_find, 3, 0); header.Controls.Add(_info, 6, 0);
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(_foldersEntry, 4, 0);
+        header.Controls.Add(_remoteEntry, 5, 0);
+        _remoteEntry.Visible = _foldersEntry.Visible = false;
+        _remoteEntry.AccessibleName = "Điều khiển từ xa";
+        _foldersEntry.AccessibleName = "Các thư mục luôn được chia sẻ";
+        _remoteEntry.Click += (_, _) => RemoteActionsRequested?.Invoke();
+        _foldersEntry.Click += (_, _) => SharedFolderActionsRequested?.Invoke();
         _find.AccessibleName = "Tìm tin";
         _info.AccessibleName = "Thông tin";
         _selectMessages.AccessibleName = "Chọn nhiều";
-        foreach (var button in new[] { _find, _info, _selectMessages })
+        foreach (var button in new[] { _find, _info, _selectMessages, _remoteEntry, _foldersEntry })
         { button.Font = Theme.GetFont(9, false); button.Margin = new Padding(3, 2, 3, 2); }
-        var headerTips = new ToolTip();
+        var headerTips = _chatToolTips;
         headerTips.SetToolTip(_back, _back.AccessibleName);
         headerTips.SetToolTip(_find, _find.AccessibleName);
+        headerTips.SetToolTip(_remoteEntry, _remoteEntry.AccessibleName);
+        headerTips.SetToolTip(_foldersEntry, _foldersEntry.AccessibleName);
         headerTips.SetToolTip(_info, _info.AccessibleName);
         headerTips.SetToolTip(_selectMessages, "Chọn nhiều tin nhắn để xuất QR văn bản");
         headerTips.SetToolTip(_allMessages, "Chọn tất cả tin trong phần lịch sử đang hiển thị; tải tin cũ hơn để chọn thêm.");
@@ -1291,17 +1367,21 @@ public sealed class ChatViewControl : UserControl
         (bool Compact, int Dpi)? headerLayout = null;
         void FitHeaderActions()
         {
-            var compact = header.ClientSize.Width < this.ScalePixels(560);
+            var compact = header.ClientSize.Width < this.ScalePixels(610);
             var state = (compact, this.LayoutDpi());
             if (headerLayout == state) return;
             headerLayout = state;
             _find.Text = compact ? "" : _find.AccessibleName;
             _info.Text = compact ? "" : _info.AccessibleName;
             _selectMessages.Text = compact ? "" : _selectMessages.AccessibleName;
+            _remoteEntry.Text = compact ? "" : "Điều khiển";
+            _foldersEntry.Text = compact ? "" : "Thư mục";
+            _remoteEntry.MinimumSize = _foldersEntry.MinimumSize = new Size(this.ScalePixels(compact ? 32 : 88), this.ScalePixels(28));
             _find.MinimumSize = _info.MinimumSize = new Size(this.ScalePixels(compact ? 32 : 78), this.ScalePixels(28));
             _selectMessages.MinimumSize = new Size(this.ScalePixels(compact ? 32 : 84), this.ScalePixels(28));
             var inset = this.ScalePixels(compact ? 3 : 5);
-            _find.Padding = _info.Padding = _selectMessages.Padding = new Padding(inset, this.ScalePixels(3), inset, this.ScalePixels(3));
+            _find.Padding = _info.Padding = _selectMessages.Padding = _remoteEntry.Padding = _foldersEntry.Padding =
+                new Padding(inset, this.ScalePixels(3), inset, this.ScalePixels(3));
         }
         header.SizeChanged += (_, _) => FitHeaderActions();
         DpiChangedAfterParent += (_, _) => FitHeaderActions();
@@ -1353,8 +1433,7 @@ public sealed class ChatViewControl : UserControl
         _messages.NewMessages += value => _new.Visible = value || _returnToLatest;
         _messages.ReachedBottom += () => ReadRequested?.Invoke();
         _new.LinkClicked += async (_, _) => { if (_returnToLatest && OlderRequested is not null) await OlderRequested(); else { _messages.ScrollToEnd(); ReadRequested?.Invoke(); } };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -1362,16 +1441,15 @@ public sealed class ChatViewControl : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, ChatInputControl.BaseHeight));
         _title.Padding = new Padding(10, 4, 0, 0); _subtitle.Padding = new Padding(10, 0, 0, 0); _subtitle.ForeColor = Theme.Muted;
         _title.AutoSize = false; _title.AutoEllipsis = true; _subtitle.AutoSize = false; _subtitle.AutoEllipsis = true;
-        layout.Controls.Add(header, 0, 0); layout.Controls.Add(_subtitle, 0, 1); layout.Controls.Add(SharedFolders, 0, 2);
-        layout.Controls.Add(_selectionBar, 0, 3); layout.Controls.Add(_older, 0, 4); layout.Controls.Add(history, 0, 5);
-        layout.Controls.Add(_new, 0, 6); layout.Controls.Add(_input, 0, 7);
+        layout.Controls.Add(header, 0, 0); layout.Controls.Add(_subtitle, 0, 1);
+        layout.Controls.Add(_selectionBar, 0, 2); layout.Controls.Add(_older, 0, 3); layout.Controls.Add(history, 0, 4);
+        layout.Controls.Add(_new, 0, 5); layout.Controls.Add(_input, 0, 6);
         Controls.Add(layout); _input.SendRequested += async text => { if (SendRequested is not null) await SendRequested(text); };
         _input.DraftFilesChanged += () => DraftFilesChanged?.Invoke();
         var requestedInputHeight = ChatInputControl.BaseHeight;
         void FitComposer()
         {
-            var headerHeight = (int)(layout.RowStyles[0].Height + layout.RowStyles[1].Height);
-            if (SharedFolders.Visible) headerHeight += SharedFolders.Height;
+            var headerHeight = header.Height + (int)layout.RowStyles[1].Height;
             if (_older.Visible) headerHeight += _older.PreferredHeight + _older.Margin.Vertical;
             if (_selectionBar.Visible) headerHeight += _selectionBar.Height + _selectionBar.Margin.Vertical;
 
@@ -1382,11 +1460,11 @@ public sealed class ChatViewControl : UserControl
             var minimum = this.ScalePixels(_input.MinimumHeight);
             var limit = Math.Max(minimum, (int)(available * .45));
             var height = Math.Min(preferred, Math.Min(available, limit));
-            if (layout.RowStyles[7].Height != height) layout.RowStyles[7].Height = height;
+            if (layout.RowStyles[6].Height != height) layout.RowStyles[6].Height = height;
         }
         _input.HeightRequested += height => { requestedInputHeight = height; FitComposer(); };
         layout.SizeChanged += (_, _) => FitComposer();
-        SharedFolders.SizeChanged += (_, _) => FitComposer();
+        header.SizeChanged += (_, _) => FitComposer();
         _older.VisibleChanged += (_, _) => FitComposer();
         _new.VisibleChanged += (_, _) => FitComposer();
         _selectionBar.VisibleChanged += (_, _) => FitComposer(); _selectionBar.SizeChanged += (_, _) => FitComposer();

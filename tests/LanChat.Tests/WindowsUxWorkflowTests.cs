@@ -58,6 +58,56 @@ public sealed partial class WindowsUiTests
         Assert.True(center.Visible);
     });
 
+
+    [Fact]
+    public Task ScreenViewCommandAppearsOnlyForPrivateChat() => OnUi(async host =>
+    {
+        var cluster = Guid.NewGuid(); var secret = FrameworkIO.RandomBytes(32);
+        await using var node = new TestNode(cluster, secret);
+        await using var peer = new TestNode(cluster, secret);
+        await node.InitializeAsync();
+        await peer.InitializeAsync();
+        var b = await peer.Store.GetNodeInfoAsync();
+        await node.Store.RememberPeerAsync(b, "127.0.0.1");
+        var id = await node.Store.OpenDirectAsync(b.User.Id);
+        using var view = ActivatorUtilities.CreateInstance<MainForm>(node.Host.Services, new EmptyScanner(),
+            new ChatImageService(node.Host.Services.GetRequiredService<IFileTransferService>()));
+        view.EmbedInWorkspace((_, _, _, _) => { }, () => true);
+        host.Controls.Add(view); view.Show(); await view.StartViewAsync();
+        var chat = Children(view).OfType<ChatViewControl>().Single();
+        var command = Children(chat).OfType<Button>().Single(button => button.AccessibleName == "Điều khiển từ xa");
+        var shared = Children(chat).OfType<Button>().Single(button => button.AccessibleName == "Các thư mục luôn được chia sẻ");
+        var connection = Field<ToolStripDropDownButton>(view, "_connectionActions");
+        Assert.DoesNotContain(connection.DropDownItems.Cast<ToolStripItem>(), item =>
+            item.Text.Contains("điều khiển") || item.Text.Contains("chuột/phím"));
+        Assert.False(command.Visible);
+        Assert.False(shared.Visible);
+        await view.SelectConversationAsync(id);
+        Assert.True(command.Visible && shared.Visible);
+        Assert.Empty(host.OwnedForms.OfType<ChatToolDialog>());
+        command.PerformClick();
+        var remote = Assert.Single(host.OwnedForms.OfType<RemoteActionsDialog>());
+        Assert.Equal(id, remote.Conversation);
+        Assert.True(remote.ViewRemote.Visible && remote.AllowRemote.Visible);
+        Assert.False(remote.AllowRemote.Checked);
+        Assert.True(view.Enabled);
+        Assert.Null(UiInteraction.ForegroundDialog(host));
+        command.PerformClick();
+        Assert.Same(remote, Assert.Single(host.OwnedForms.OfType<RemoteActionsDialog>()));
+        shared.PerformClick();
+        Assert.True(remote.IsDisposed);
+        var folders = Assert.Single(host.OwnedForms.OfType<SharedFoldersDialog>());
+        Assert.Equal(id, folders.Conversation);
+        Assert.True(folders.Visible);
+        Assert.True(view.Enabled);
+        Assert.Null(UiInteraction.ForegroundDialog(host));
+        // An arbitrary id is not an established direct conversation.
+        await view.SelectConversationAsync(Guid.NewGuid());
+        Assert.True(folders.IsDisposed);
+        Assert.False(command.Visible);
+        Assert.False(shared.Visible);
+    });
+
     [Fact]
     public Task CurrentNetworkScanUsesTheSameActionFromConnectionAndDetails() => OnUi(async host =>
     {
@@ -89,7 +139,7 @@ public sealed partial class WindowsUiTests
         await first.StartViewAsync();
         var strip = Children(first).OfType<StatusStrip>().Single();
         var actions = strip.Items.OfType<ToolStripDropDownButton>().Single();
-        var diagnostics = strip.Items.OfType<ToolStripButton>().Single();
+        var diagnostics = strip.Items.OfType<ToolStripButton>().Single(button => button.Text == "Xem chẩn đoán");
         Assert.False(diagnostics.Available);
         actions.DropDownItems.Cast<ToolStripItem>().Single(item => item.Text == "Quét mạng hiện tại").PerformClick();
         await Until(() => diagnostics.Available);

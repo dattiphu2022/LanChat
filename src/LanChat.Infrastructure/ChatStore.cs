@@ -15,19 +15,21 @@ public sealed partial class ChatStore(ChatDatabase database, NodeOptions options
     internal async Task<T> WriteAsync<T>(Func<ChatDbContext, Task<T>> action, CancellationToken ct)
     {
         await _write.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            using var db = database.Open(ct);
-            db.Begin();
-            var result = await action(db).ConfigureAwait(false);
-            db.Commit();
-            if (db.SharedFolderCleanupRequested) RequestSharedFolderCleanup();
-            if (db.ControlLogChanged) Interlocked.Increment(ref _controlLogRevision);
-            if (db.ContentChanged) Interlocked.Increment(ref _revision);
-            if (db.PresenceChanged) Interlocked.Increment(ref _presenceRevision);
-            return result;
-        }
+        try { return await WriteLockedAsync(action, ct).ConfigureAwait(false); }
         finally { _write.Release(); }
+    }
+
+    private async Task<T> WriteLockedAsync<T>(Func<ChatDbContext, Task<T>> action, CancellationToken ct)
+    {
+        using var db = database.Open(ct);
+        db.Begin();
+        var result = await action(db).ConfigureAwait(false);
+        db.Commit();
+        if (db.SharedFolderCleanupRequested) RequestSharedFolderCleanup();
+        if (db.ControlLogChanged) Interlocked.Increment(ref _controlLogRevision);
+        if (db.ContentChanged) Interlocked.Increment(ref _revision);
+        if (db.PresenceChanged) Interlocked.Increment(ref _presenceRevision);
+        return result;
     }
 
     public async Task InitializeAsync(CancellationToken ct = default)
@@ -111,13 +113,21 @@ public sealed partial class ChatStore(ChatDatabase database, NodeOptions options
         var local = db.Required<LocalSettings>().UserId;
         // Only the small contact directory is searched here; messages use the indexed conversation query.
         var users = db.Rows<LocalUserProfile>("Id<>$0", local).Where(u => NameMatches(u.DisplayName, search));
-        var peers = db.Rows<PeerNode>("1 ORDER BY LastSeenTicks DESC").ToLookup(x => x.UserId);
-        var cutoff = DateTime.UtcNow.Ticks - PeerPresenceWindow.Ticks;
+        var now = PeerPresence.Timestamp();
+        var peers = db.Rows<PeerNode>().Select(p =>
+        {
+            var sample = PeerPresence.Read(p.NodeId);
+            return (Peer: p, Sample: sample, Online: sample is { } s &&
+                PeerPresenceState.Age(s.Timestamp, now) <= PeerPresenceWindow);
+        }).OrderByDescending(x => x.Online).ThenByDescending(x => x.Sample?.Timestamp ?? long.MinValue)
+            .ThenByDescending(x => x.Peer.LastSeenTicks).ToLookup(x => x.Peer.UserId);
         return users.Select(u =>
         {
-            var p = peers[u.Id].FirstOrDefault();
+            var known = peers[u.Id].FirstOrDefault();
+            var p = known.Peer;
             return new UserSummary(u.Id, u.DisplayName, u.Department, p?.DeviceName ?? "", p?.IPAddress ?? "", p?.ServicePort ?? 0,
-                p?.NodeId ?? Guid.Empty, p?.LastSeenTicks ?? 0, p is null ? PresenceStatus.Unknown : p.LastSeenTicks >= cutoff ? PresenceStatus.Online : PresenceStatus.Offline);
+                p?.NodeId ?? Guid.Empty, known.Sample?.UtcTicks ?? p?.LastSeenTicks ?? 0,
+                p is null ? PresenceStatus.Unknown : known.Online ? PresenceStatus.Online : PresenceStatus.Offline);
         }).OrderByDescending(x => x.Presence == PresenceStatus.Online).ThenBy(x => x.DisplayName).ToArray();
     }
 

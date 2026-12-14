@@ -14,6 +14,14 @@ internal sealed class PromptTextBox : TextBox
     private bool _wasEmpty = true;
     private Match[] _emoji = [];
     internal bool ShowColorEmoji { get; set; }
+
+    public PromptTextBox()
+    {
+        // Retain the native TextBox and its IME/selection behavior; remove only the raised frame.
+        BorderStyle = BorderStyle.FixedSingle;
+        BackColor = Theme.Surface;
+        ForeColor = Theme.Ink;
+    }
     public string PlaceholderText
     {
         get => _placeholderText;

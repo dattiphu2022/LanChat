@@ -273,7 +273,11 @@ public sealed partial class WindowsUiTests
             if (query == "cũ") { started.TrySetResult(true); return first.Task; }
             return second.Task;
         }, []);
+        // WinForms posts Shown; sending input sooner can be overwritten by initial-query setup.
+        var shown = Signal();
+        form.Shown += (_, _) => shown.TrySetResult(true);
         form.Show(host);
+        await shown.Task;
         var search = Children(form).OfType<PromptTextBox>().Single();
         var results = Children(form).OfType<ListBox>().Single();
         search.Text = "cũ"; Button(form, "Tìm kiếm").PerformClick(); await started.Task;
@@ -767,10 +771,14 @@ public sealed partial class WindowsUiTests
         var more = Children(shortBubble).OfType<IconButton>().Single(button => button.Icon == UiIcon.More);
         var stateBounds = state.RectangleToScreen(state.ClientRectangle); var moreBounds = more.RectangleToScreen(more.ClientRectangle);
         Assert.True(stateBounds.Top < moreBounds.Bottom && moreBounds.Top < stateBounds.Bottom);
-        using var bitmap = new System.Drawing.Bitmap(bubbles[reply.Id].Width, bubbles[reply.Id].Height);
-        bubbles[reply.Id].DrawToBitmap(bitmap, bubbles[reply.Id].ClientRectangle);
-        Assert.Equal(Theme.Border.ToArgb(), bitmap.GetPixel(bitmap.Width / 2, 0).ToArgb());
-        Assert.Equal(Theme.Canvas.ToArgb(), bitmap.GetPixel(bitmap.Width / 2, 1).ToArgb());
+        var replyBubble = bubbles[reply.Id];
+        using var bitmap = new System.Drawing.Bitmap(replyBubble.Width, replyBubble.Height);
+        replyBubble.DrawToBitmap(bitmap, replyBubble.ClientRectangle);
+        // The divider is inset from the row edge and is one physical pixel tall.
+        var dividerY = replyBubble.ScalePixels(8);
+        Assert.Equal(Theme.Border.ToArgb(), bitmap.GetPixel(bitmap.Width / 2, dividerY).ToArgb());
+        Assert.Equal(Theme.Canvas.ToArgb(), bitmap.GetPixel(bitmap.Width / 2, dividerY - 1).ToArgb());
+        Assert.Equal(Theme.Canvas.ToArgb(), bitmap.GetPixel(bitmap.Width / 2, dividerY + 1).ToArgb());
         withFiles.IsRead = false;
         list.Bind(conversation, [withFiles, shortText, reply], other, [details with { ReadCount = 1 }]);
         Assert.Equal(items, Children(bubbles[withFiles.Id]).OfType<AttachmentItemControl>().OrderBy(i => i.Top).ToArray());

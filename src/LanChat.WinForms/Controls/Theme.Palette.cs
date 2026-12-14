@@ -2,10 +2,208 @@ using Microsoft.Win32;
 
 namespace LanChat.WinForms.Controls;
 
+/// <summary>
+/// Định nghĩa một theme hoàn chỉnh với các màu sắc tương ứng.
+/// Hỗ trợ lưu/load từ file JSON để custom theme dễ dàng.
+/// </summary>
+public sealed class ThemeDefinition
+{
+    public string Name { get; init; } = "Custom";
+    public string? Description { get; init; }
+
+    // Nền chính: nền mặc định, panel, dialog...
+    public Color? Background { get; set; }
+
+    // Màu văn bản chính trên nền nhẹ
+    public Color? OnBackground { get; set; }
+
+    // Màu nền phụ: surface, card, elevation
+    public Color? Surface { get; set; }
+
+    // Màu văn bản trên surface
+    public Color? OnSurface { get; set; }
+
+    // Màu viền, divider, border
+    public Color? Border { get; set; }
+
+    // Màu nhấn: primary, accent
+    public Color? Primary { get; set; }
+
+    // Màu chữ trên nền primary
+    public Color? OnPrimary { get; set; }
+
+    // Màu phụ: success (xanh la), warning (vang cam), error (do)
+    public Color? Success { get; set; }
+    public Color? Warning { get; set; }
+    public Color? Error { get; set; }
+
+    // Mau trung tinh: text mo, disabled
+    public Color? Muted { get; set; }
+    public Color? Disabled { get; set; }
+
+    // Mau selection, highlight
+    public Color? Selection { get; set; }
+
+    // Danh sach cac mau dac biet (light/dark pairs)
+    public List<ColorPair> SpecialColors { get; init; } = new();
+
+    /// <summary>
+    /// Them mot pair mau dac biet vao theme.
+    /// </summary>
+    public void AddSpecialColor(Color light, Color dark)
+    {
+        SpecialColors.Add(new ColorPair(light, dark));
+    }
+
+    /// <summary>
+    /// Lay mau tu theme theo ten.
+    /// </summary>
+    public object? this[string name]
+    {
+        get => name switch
+        {
+            "Background" => Background,
+            "OnBackground" => OnBackground,
+            "Surface" => Surface,
+            "OnSurface" => OnSurface,
+            "Border" => Border,
+            "Primary" => Primary,
+            "OnPrimary" => OnPrimary,
+            "Success" => Success,
+            "Warning" => Warning,
+            "Error" => Error,
+            "Muted" => Muted,
+            "Disabled" => Disabled,
+            "Selection" => Selection,
+            _ => null,
+        };
+        set
+        {
+            switch (name)
+            {
+                case "Background": Background = (Color?)value; break;
+                case "OnBackground": OnBackground = (Color?)value; break;
+                case "Surface": Surface = (Color?)value; break;
+                case "OnSurface": OnSurface = (Color?)value; break;
+                case "Border": Border = (Color?)value; break;
+                case "Primary": Primary = (Color?)value; break;
+                case "OnPrimary": OnPrimary = (Color?)value; break;
+                case "Success": Success = (Color?)value; break;
+                case "Warning": Warning = (Color?)value; break;
+                case "Error": Error = (Color?)value; break;
+                case "Muted": Muted = (Color?)value; break;
+                case "Disabled": Disabled = (Color?)value; break;
+                case "Selection": Selection = (Color?)value; break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Kieu mau dac biet (light/dark pair).
+    /// </summary>
+    public readonly record struct ColorPair(Color Light, Color Dark);
+}
+
+/// <summary>
+/// Quan ly cac theme co san va theme tuy chinh.
+/// Ho tro tai/luu theme tu file JSON.
+/// </summary>
+public static class ThemeManager
+{
+    private static readonly Dictionary<string, ThemeDefinition> _customThemes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<string> _themeOrder = new();
+    private static string? _currentThemeName;
+
+    /// <summary>
+    /// Dang ky mot theme tuy chinh.
+    /// </summary>
+    public static void Register(ThemeDefinition theme)
+    {
+        if (theme == null) throw new ArgumentNullException(nameof(theme));
+        _customThemes[theme.Name] = theme;
+        if (!_themeOrder.Contains(theme.Name)) _themeOrder.Add(theme.Name);
+    }
+
+    /// <summary>
+    /// Huy dang ky mot theme tuy chinh.
+    /// </summary>
+    public static void Unregister(string name)
+    {
+        _customThemes.Remove(name);
+        _themeOrder.Remove(name);
+    }
+
+    /// <summary>
+    /// Lay danh sach ten theme da dang ky.
+    /// </summary>
+    public static IReadOnlyList<string> GetRegisteredThemeNames()
+    {
+        return _themeOrder.AsReadOnly();
+    }
+
+    /// <summary>
+    /// Lay theme theo ten. Uu tien theme tuy chinh, sau do la theme mac dinh.
+    /// </summary>
+    public static ThemeDefinition? GetTheme(string name)
+    {
+        if (_customThemes.TryGetValue(name, out var theme)) return theme;
+        return null;
+    }
+
+    /// <summary>
+    /// Lay theme hien tai.
+    /// </summary>
+    public static string? GetCurrentThemeName() => _currentThemeName;
+
+    /// <summary>
+    /// Dat theme hien tai.
+    /// </summary>
+    public static void SetCurrentTheme(string name)
+    {
+        if (GetTheme(name) == null)
+            throw new ArgumentException($"Theme '{name}' khong ton tai.", nameof(name));
+        _currentThemeName = name;
+    }
+
+    /// <summary>
+    /// Luu theme hien tai vao file JSON.
+    /// </summary>
+    public static Task SaveCurrentThemeAsync(string path) =>
+        ThemeSerializer.SaveThemeAsync(GetCurrentTheme(), path);
+
+    /// <summary>
+    /// Tai theme tu file JSON.
+    /// </summary>
+    public static async Task SetThemeFromJsonAsync(string path)
+    {
+        var theme = await ThemeSerializer.LoadThemeAsync(path);
+        Register(theme);
+        SetCurrentTheme(theme.Name);
+    }
+
+    /// <summary>
+    /// Lay theme hien tai, hoac theme mac dinh.
+    /// </summary>
+    private static ThemeDefinition GetCurrentTheme()
+    {
+        var name = _currentThemeName;
+        return name is null || name.Length == 0 ? new() : GetTheme(name) ?? new();
+    }
+
+    /// <summary>
+    /// Kiem tra xem theme co phai la dark mode khong.
+    /// </summary>
+    public static bool IsDarkMode(string? themeName)
+    {
+        if (themeName == null) return false;
+        return GetTheme(themeName)?.Name == "Dark";
+    }
+}
+
+// Foreground, surface, selection and emphasis colors are paired so open controls
+// can change palette without being recreated or losing their state.
 internal static partial class Theme
 {
-    // Foreground, surface, selection and emphasis colors are paired so open controls
-    // can change palette without being recreated or losing their state.
     private static readonly (Color Light, Color Dark)[] Colors =
     [
         (Color.White, Color.FromArgb(34, 40, 49)),
@@ -19,6 +217,8 @@ internal static partial class Theme
         (Color.FromArgb(30, 42, 61), Color.FromArgb(234, 240, 249)),
         (Color.FromArgb(89, 105, 126), Color.FromArgb(178, 192, 211)),
         (Color.FromArgb(35, 100, 220), Color.FromArgb(138, 184, 255)),
+        (Color.FromArgb(26, 88, 198), Color.FromArgb(43, 100, 190)),
+        (Color.FromArgb(21, 73, 174), Color.FromArgb(30, 72, 143)),
         (Color.FromArgb(21, 73, 159), Color.FromArgb(25, 53, 94)),
         (Color.FromArgb(221, 229, 239), Color.FromArgb(84, 99, 120)),
         (Color.FromArgb(231, 241, 255), Color.FromArgb(47, 68, 98)),
@@ -51,6 +251,8 @@ internal static partial class Theme
     internal static Color Surface => Adapt(Color.White);
     private static readonly Color DarkPrimary = Color.FromArgb(35, 85, 167);
     internal static Color Primary => IsDark ? DarkPrimary : Blue;
+    internal static Color PrimaryHover => Adapt(Color.FromArgb(26, 88, 198));
+    internal static Color PrimaryPressed => Adapt(Color.FromArgb(21, 73, 174));
     internal static Color Disabled => Adapt(SystemColors.GrayText);
 
     internal static Color Adapt(Color value) =>
@@ -101,7 +303,7 @@ internal static partial class Theme
 
         if (control is ButtonBase button)
         {
-            button.FlatAppearance.BorderColor = Adapt(button.FlatAppearance.BorderColor);
+            button.FlatAppearance.BorderColor = button is ModernButton ? AdaptButtonFill(button.FlatAppearance.BorderColor) : Adapt(button.FlatAppearance.BorderColor);
             button.FlatAppearance.MouseOverBackColor = AdaptButtonFill(button.FlatAppearance.MouseOverBackColor);
             button.FlatAppearance.MouseDownBackColor = AdaptButtonFill(button.FlatAppearance.MouseDownBackColor);
         }
@@ -125,6 +327,7 @@ internal static partial class Theme
         }
         if (control is MentionTextControl mention) mention.ApplyTheme();
         if (control is IconTabControl tabs) tabs.ApplyTheme();
+        if (control is StatusStrip status) ThemeMenuStrip.ApplyStatusTheme(status);
         foreach (Control child in control.Controls) ApplyTree(child);
         control.Invalidate();
     }
