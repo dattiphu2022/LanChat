@@ -44,6 +44,8 @@ public sealed class ClusterDiagnosticsForm : DpiForm
                 static string Time(long ticks) => ticks > 0 ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM HH:mm:ss") : "—";
                 if (IsDisposed) return;
                 _summary.Text = $"Node: {identity.NodeId}\r\nCluster: {options.ClusterId}\r\nVai trò: {state.Role} · Term: {state.Term} · Leader: {state.LeaderNodeId}\r\nVoters: {state.Voters.Length} · Joint: {state.JointVoters?.Length ?? 0} · Commit: {state.CommitIndex} · Quorum cục bộ: {state.HasQuorum}\r\nPeers trực tuyến: {users.Count(x => x.Presence == Domain.PresenceStatus.Online)} · Events: {sync.EventCount} · Outbox: {sync.OutboxPending} · Tin chờ: {pending}\r\nHeartbeat: {Time(state.LastLeaderHeartbeatTicks)} · Đồng bộ thành công: {Time(faults.LastSync.UtcDateTime.Ticks)}\r\n{UiText.HideIpAddresses(health.Error ?? state.StatusText)}";
+                if (health.ProtocolCompatibilityNotice is { } compatibility)
+                    _summary.AppendText(Environment.NewLine + compatibility);
                 _grid.DataSource = peers.Select(x => new { Node = x.NodeId,
                     User = users.FirstOrDefault(u => u.NodeId == x.NodeId) is { } user ? new PersonName(user.DisplayName, user.Department).ToString() : null,
                     x.Role, x.Term,

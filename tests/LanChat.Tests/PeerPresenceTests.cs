@@ -27,6 +27,10 @@ public sealed class PeerPresenceTests
         var writing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWrite = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var outstandingWrite = Task.CompletedTask;
+        long stamp = Stopwatch.GetTimestamp();
+        long nowUtc = DateTime.UtcNow.Ticks;
+        store.PeerPresence.Timestamp = remoteStore.PeerPresence.Timestamp = () => Interlocked.Read(ref stamp);
+        store.PeerPresence.UtcTicks = remoteStore.PeerPresence.UtcTicks = () => Interlocked.Read(ref nowUtc);
         await listener.StartAsync(default);
         try
         {
@@ -42,9 +46,26 @@ public sealed class PeerPresenceTests
                 await releaseWrite.Task;
                 return true;
             }, default);
-            await writing.Task;
+            await TestNode.WaitUntilAsync(() => Task.FromResult(writing.Task.IsCompleted), 5);
             await service.StartAsync(default);
-            await Task.Delay(TimeSpan.FromSeconds(16));
+            // Advance two quiet windows and await observable, authenticated probes in both
+            // directions. The total exceeds the expiry age with no real 16-second sleep.
+            for (var i = 0; i < 2; i++)
+            {
+                Interlocked.Add(ref nowUtc, TimeSpan.FromSeconds(8).Ticks);
+                var expected = Interlocked.Add(ref stamp, Stopwatch.Frequency * 8);
+                try
+                {
+                    await TestNode.WaitUntilAsync(() => Task.FromResult(
+                        store.PeerPresence.Read(peer.NodeId)?.Timestamp == expected &&
+                        remoteStore.PeerPresence.Read(caller.NodeId)?.Timestamp == expected), 12);
+                }
+                catch (TaskCanceledException)
+                {
+                    Assert.Fail($"Heartbeat {i + 1} did not refresh both peers: local age {store.PeerContactAge(peer.NodeId)}, " +
+                        $"remote age {remoteStore.PeerContactAge(caller.NodeId)} with the receiver SQLite writer still held.");
+                }
+            }
             var rest = Assert.Single(await local.Store.GetUsersAsync());
             Assert.Equal(PresenceStatus.Online, rest.Presence);
             Assert.True(rest.LastSeenTicks > first.LastSeenTicks);
@@ -58,8 +79,7 @@ public sealed class PeerPresenceTests
             await listener.StopAsync(default);
             var revision = store.PresenceRevision;
             // Moving wall time is not how we create expiration; advance solely the independent monotonic clock.
-            var monotonic = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 16;
-            store.PeerPresence.Timestamp = () => monotonic;
+            Interlocked.Add(ref stamp, Stopwatch.Frequency * 16);
             await TestNode.WaitUntilAsync(() => Task.FromResult(store.PresenceRevision > revision));
             Assert.Equal(PresenceStatus.Offline, Assert.Single(await local.Store.GetUsersAsync()).Presence);
             Assert.Equal(conversation, Assert.Single(await local.Store.GetConversationsAsync()).Id);

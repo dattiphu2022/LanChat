@@ -13,9 +13,8 @@ public sealed class AttachmentDownloadBackgroundService(IDistributedStore store,
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var pending = new Dictionary<Guid, AttachmentDto>();
+        var queue = new AutomaticAttachmentQueue();
         var active = new Dictionary<Guid, Task<bool>>();
-        var retryAfter = new Dictionary<Guid, DateTimeOffset>();
         long revision = -1;
         long presenceRevision = -1;
         var nextScan = DateTimeOffset.MinValue;
@@ -26,12 +25,8 @@ public sealed class AttachmentDownloadBackgroundService(IDistributedStore store,
             {
                 foreach (var download in active.Where(item => item.Value.IsCompleted).ToArray())
                 {
-                    if (await download.Value.ConfigureAwait(false))
-                    {
-                        pending.Remove(download.Key);
-                        retryAfter.Remove(download.Key);
-                    }
-                    else retryAfter[download.Key] = DateTimeOffset.UtcNow + RetryDelay;
+                    if (await download.Value.ConfigureAwait(false)) queue.Remove(download.Key);
+                    else queue.Defer(download.Key, DateTimeOffset.UtcNow + RetryDelay);
                     active.Remove(download.Key);
                 }
 
@@ -39,7 +34,7 @@ public sealed class AttachmentDownloadBackgroundService(IDistributedStore store,
                 var currentPresence = chat.PresenceRevision;
                 if (presenceRevision != currentPresence)
                 {
-                    retryAfter.Clear();
+                    queue.ResetRetryDelays();
                     presenceRevision = currentPresence;
                 }
 
@@ -49,11 +44,7 @@ public sealed class AttachmentDownloadBackgroundService(IDistributedStore store,
                     {
                         // Only re-query when content changes or the scheduled scan is due.
                         var attachments = await store.GetAttachmentsAsync(ct: stoppingToken).ConfigureAwait(false);
-                        pending = attachments.Where(file => !files.IsPrepared(file)).ToDictionary(file => file.Id);
-
-                        // Remove retry markers for deleted/recalled or already prepared files.
-                        foreach (var id in retryAfter.Keys.Where(id => !pending.ContainsKey(id)).ToArray())
-                            retryAfter.Remove(id);
+                        queue.Refresh(attachments.Where(file => !files.IsPrepared(file)));
 
                         revision = currentRevision;
                         nextScan = DateTimeOffset.UtcNow + PreparedFileRecheck;
@@ -66,12 +57,9 @@ public sealed class AttachmentDownloadBackgroundService(IDistributedStore store,
                     }
                 }
 
-                foreach (var file in pending.Values)
-                {
-                    if (active.Count >= (options.ResourceSaving.Enabled ? 1 : 2)) break;
-                    if (active.ContainsKey(file.Id) || (retryAfter.TryGetValue(file.Id, out var retry) && DateTimeOffset.UtcNow < retry)) continue;
+                while (active.Count < (options.ResourceSaving.Enabled ? 1 : 2) &&
+                    queue.Next(DateTimeOffset.UtcNow, active.ContainsKey) is { } file)
                     active.Add(file.Id, PrepareAsync(file, stoppingToken));
-                }
 
                 // This loop only checks in-memory state between scheduled scans.
                 await Task.Delay(options.ResourceSaving.Enabled ? 1000 : 250, stoppingToken).ConfigureAwait(false);
@@ -95,5 +83,79 @@ public sealed class AttachmentDownloadBackgroundService(IDistributedStore store,
             logger.LogDebug("Automatic attachment download deferred for {Attachment}: {Type}", file.Id, ex.GetType().Name);
             return false;
         }
+    }
+}
+
+internal sealed class AutomaticAttachmentQueue
+{
+    private sealed class Entry(AttachmentDto file, long turn, bool fresh)
+    {
+        public AttachmentDto File = file;
+        public long Turn = turn;
+        public bool Fresh = fresh;
+        public DateTimeOffset NotBefore;
+    }
+
+    private readonly Dictionary<Guid, Entry> _pending = new();
+    private bool _initialized, _preferFresh = true;
+    private long _turn;
+    private DateTimeOffset _idleUntil;
+
+    internal void Refresh(IEnumerable<AttachmentDto> visibleUnprepared)
+    {
+        _idleUntil = default;
+        var seen = new HashSet<Guid>();
+        foreach (var file in visibleUnprepared)
+        {
+            seen.Add(file.Id);
+            if (_pending.TryGetValue(file.Id, out var current)) current.File = file;
+            else _pending.Add(file.Id, new Entry(file, ++_turn, _initialized));
+        }
+        foreach (var id in _pending.Keys.Where(id => !seen.Contains(id)).ToArray()) _pending.Remove(id);
+        _initialized = true;
+    }
+
+    internal void Remove(Guid id)
+    {
+        _pending.Remove(id);
+        _idleUntil = default;
+    }
+    internal void Defer(Guid id, DateTimeOffset until)
+    {
+        if (_pending.TryGetValue(id, out var entry)) entry.NotBefore = until;
+        _idleUntil = default;
+    }
+    internal void ResetRetryDelays()
+    {
+        foreach (var entry in _pending.Values) entry.NotBefore = default;
+        _idleUntil = default;
+    }
+
+    // Only choose at slot boundaries: preserve in-flight downloads and their joined open/save callers.
+    // Alternate newly observed and older work. Within each lane, every attempt moves to the tail.
+    internal AttachmentDto? Next(DateTimeOffset now, Func<Guid, bool> isActive)
+    {
+        // Completions, arrivals and presence changes invalidate this hint. A queue full of
+        // delayed retries must not be scanned on every 250 ms poll.
+        if (now < _idleUntil) return null;
+        var earliest = DateTimeOffset.MaxValue;
+        Entry? fresh = null, backlog = null;
+        foreach (var entry in _pending.Values)
+        {
+            if (entry.NotBefore > now)
+            {
+                if (entry.NotBefore < earliest) earliest = entry.NotBefore;
+                continue;
+            }
+            if (isActive(entry.File.Id)) continue;
+            if (entry.Fresh) { if (fresh is null || entry.Turn < fresh.Turn) fresh = entry; }
+            else if (backlog is null || entry.Turn < backlog.Turn) backlog = entry;
+        }
+        var choice = _preferFresh ? fresh ?? backlog : backlog ?? fresh;
+        if (choice is null) { _idleUntil = earliest; return null; }
+        if (fresh is not null && backlog is not null) _preferFresh = !_preferFresh;
+        choice.Turn = ++_turn;
+        choice.Fresh = false;
+        return choice.File;
     }
 }

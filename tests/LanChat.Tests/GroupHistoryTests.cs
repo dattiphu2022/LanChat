@@ -3,6 +3,7 @@ using LanChat.Application;
 using LanChat.Domain;
 using LanChat.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace LanChat.Tests;
@@ -233,6 +234,12 @@ public sealed class GroupHistoryTests
         Assert.DoesNotContain(await newcomer.Store.GetMessagesAsync(group), item => item.Id == later.Id);
     }
 
+    private sealed class OfflineTransport : IClusterTransport
+    {
+        public Task<T> CallAsync<T>(PeerEndpoint endpoint, string type, object payload, CancellationToken ct) =>
+            Task.FromException<T>(new IOException("Peer is deliberately offline during local repair"));
+    }
+
     [Fact]
     public async Task StartupRepairsStoredGroupEventsAndKeepsLocalDeletions()
     {
@@ -252,9 +259,20 @@ public sealed class GroupHistoryTests
         await Distributed(member).ImportEventsAsync(new(await Events(owner, ownerId.NodeId)));
         await Distributed(member).DeleteLocalAsync(deleted.Id);
         using (var db = member.Host.Services.GetRequiredService<ChatDatabase>().Open()) db.Execute("DELETE FROM Messages WHERE Id=$0", missing.Id);
-        await member.Host.StartAsync();
-        await TestNode.WaitUntilAsync(async () => (await member.Store.GetMessagesAsync(group)).Any(item => item.Id == missing.Id));
-        Assert.DoesNotContain(await member.Store.GetMessagesAsync(group), item => item.Id == deleted.Id);
-        Assert.Single(await Distributed(member).SearchMessagesAsync("Khôi phục lịch sử nhóm"));
+        // Exercise the real worker startup without starting listeners or contacting the author.
+        var services = member.Host.Services;
+        using var worker = new ReplicationBackgroundService(Distributed(member), services.GetRequiredService<ChatStore>(),
+            new OfflineTransport(), services.GetRequiredService<IConsensusService>(), member.Options,
+            services.GetRequiredService<FaultInjection>(), services.GetRequiredService<NodeRuntimeState>(),
+            NullLogger<ReplicationBackgroundService>.Instance);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        await worker.StartAsync(deadline.Token);
+        try
+        {
+            await TestNode.WaitUntilAsync(async () => (await member.Store.GetMessagesAsync(group)).Any(item => item.Id == missing.Id), 8);
+            Assert.DoesNotContain(await member.Store.GetMessagesAsync(group), item => item.Id == deleted.Id);
+            Assert.Single(await Distributed(member).SearchMessagesAsync("Khôi phục lịch sử nhóm"));
+        }
+        finally { await worker.StopAsync(deadline.Token); }
     }
 }

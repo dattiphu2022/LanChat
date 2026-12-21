@@ -1,3 +1,22 @@
+## LanChat 2.1.0
+
+- **Tin nhắn và tệp đến sớm hơn:** Sau khi lưu tin, LanChat báo ngay cho máy nhận đang trực tuyến. Tin mới và thông báo tệp đính kèm không phải chờ đồng bộ xong lịch sử; một máy phản hồi chậm không giữ các cuộc trò chuyện khác. Với tệp lớn, nhìn thấy tin đính kèm không có nghĩa là đã tải xong nội dung.
+- **Khi mạng chập chờn:** Tín hiệu hiện diện định kỳ (heartbeat) bổ sung cho việc gửi theo sự kiện. Tin còn chờ được lưu để thử lại khi kết nối trở lại, kể cả sau khi mở lại LanChat. Nếu tải tệp bị gián đoạn và còn đường kết nối phù hợp, ứng dụng thử đường khác; không hiển thị tệp tải dở như một bản đã nhận thành công.
+- **Điều khiển trong LAN:** Người chia sẻ chấp thuận cho đúng thiết bị và màn hình một lần cho phiên đó. Chuyển ứng dụng thông thường hoặc đổi cuộc chat không tự kết thúc phiên đã thiết lập khi vẫn còn viền báo và cách dừng tại máy chia sẻ. Bấm **Dừng điều khiển** trong chat hoặc ở khay hệ thống, hoặc dùng **Ctrl+Alt+Shift+F10** để kết thúc. Quyền không chuyển sang người khác và không tự cấp lại cho phiên sau. Không cấp quyền quản trị, không điều khiển màn hình khóa, UAC hoặc ứng dụng nâng quyền.
+- **Máy chạy bản cũ:** Giữ giao thức v4 cho nhắn tin và trao đổi tệp giữa các phiên bản tương thích. Một máy cũ dùng cùng giao thức không bị chặn chỉ vì khác số phiên bản. Nếu có cảnh báo không tương thích giao thức, hãy cập nhật máy được nêu; cập nhật cả hai đầu để có đầy đủ cải tiến.
+- **Cập nhật tại chỗ:** Dùng `LanChat-Setup-Windows-x64.exe` với cùng tài khoản Windows, không cần gỡ bản cũ hoặc xóa hồ sơ, lịch sử và cấu hình mạng. Hỗ trợ Windows 10 x64 từ 1903 và Windows 11 x64 có .NET Framework 4.8; không cần Internet để cài. Nếu chia sẻ bản cập nhật qua LAN, đặt `release_note.md` cạnh bộ cài.
+
+Tính năng điều khiển từ xa vẫn ở mức thử nghiệm; bản này chưa được nghiệm thu trên hai PC vật lý.
+
+## LanChat 2.0.1
+
+- Đưa nút **Dừng điều khiển** vào khung chat và menu biểu tượng LanChat ở khay hệ thống, bỏ nút nổi của chế độ điều khiển. Giữ viền đỏ mảnh 1 pixel và phím dừng Ctrl+Alt+Shift+F10.
+- Cải thiện khả năng hiển thị cửa sổ nổi/lớp phủ thông thường mà Windows cho phép chụp trên màn hình đã chọn, kể cả khi đầu vào tạm dừng.
+- Làm rõ trạng thái khi chuyển cửa sổ và thông báo về quyền điều khiển. Nếu LanChat đang chạy dưới quyền quản trị, ứng dụng cảnh báo trước khi bắt đầu điều khiển và hướng dẫn dùng **Chỉ xem màn hình** để người tại máy xử lý tác vụ quản trị. Phiên điều khiển không trao quyền quản trị cho máy đối diện.
+- Đồng bộ hướng dẫn sử dụng và tiêu chí nghiệm thu theo giao diện hiện tại. Giữ Windows 10 từ 1903/Windows 11 x64, .NET Framework 4.8, giao thức v4 và giấy phép MIT; không bổ sung thư viện.
+
+Bản kiểm thử 2.0.1: chưa phát hành công khai. Cài đặt ngoại tuyến trên Windows được hỗ trợ đã có .NET Framework 4.8. Điều khiển từ xa vẫn cần người chia sẻ chấp thuận và áp dụng giới hạn an toàn Windows; không điều khiển màn hình khóa, màn hình bảo mật hoặc ứng dụng nâng quyền. Cần nghiệm thu trên hai PC vật lý trước khi chốt phát hành.
+
 ## LanChat 2.0.0
 
 - Làm mới giao diện WinForms sáng/tối: giữ bố cục quen thuộc, bo góc nút, phân biệt trạng thái hover/nhấn/vô hiệu hóa, đồng bộ menu, tab, ô nhập và màu thanh trạng thái.

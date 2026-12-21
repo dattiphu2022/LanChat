@@ -109,7 +109,7 @@ Chuyển hội thoại gần như tương đương (+0,33 ms); cold render tăng
 - Build: dotnet build LanChat.sln --no-restore -m:1 -p:UseSharedCompilation=false -p:LanChatDevelopmentSigning=false.
 - Suite tuần tự: dotnet test tests/LanChat.Tests --no-build --no-restore --filter FullyQualifiedName!~OneRemainingHolderAutomaticallySharesAllPagesWithCurrentGroupMembers -- xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1. Bài bị loại phải chạy riêng và vẫn báo cáo kết quả.
 - Hai máy: pwsh -NoProfile -File scripts/Verify-TwoInstances.ps1 -WithLanUpdate -OutputDirectory <thư-mục-thử-mới>.
-- LANCHAT_UI_CAPTURE_DIR điều khiển nơi lưu ảnh. LANCHAT_UX_EVIDENCE bật fixture CaptureResponsiveWorkspaceAndMeasureConversationSwitches và lưu JSON/screenshot. Không dùng thư mục dữ liệu LanChat thật.
+- `LANCHAT_UI_CAPTURE_DIR` điều khiển nơi lưu ảnh. `LANCHAT_UX_EVIDENCE` bật fixture `CaptureResponsiveWorkspaceAndMeasureConversationSwitches` và lưu JSON/screenshot. Hai ca chỉ thu minh chứng có nhãn `Mode=DesktopEvidence` và được báo **bỏ qua** nếu chưa đặt biến tương ứng; không tính là kiểm thử đạt. Không dùng thư mục dữ liệu LanChat thật.
 - Tham chiếu thiết kế: [Microsoft responsive layout](https://learn.microsoft.com/en-us/windows/apps/design/layout/screen-sizes-and-breakpoints-for-responsive-design), [WCAG 2.2](https://www.w3.org/TR/WCAG22/), [xUnit VSTest configuration](https://xunit.net/docs/config-runsettings).
 
 ## 8. Nâng cấp Trung tâm tệp, gợi ý @ và giao diện sáng/tối

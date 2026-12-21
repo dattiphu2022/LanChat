@@ -34,11 +34,12 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         var temp = Path.Combine(tempRoot, LanChat.Domain.AppIdentity.NewId() + ".part");
         try
         {
+            // Hash the exact bytes copied from the same locked handle; do not reread the full temp
+            // before announcing the attachment. Publication/repair and receiver verification stay unchanged.
+            string hash;
             using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
             using (var destination = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
-                await source.CopyToAsync(destination, ct);
-            string hash;
-            using (var file = File.OpenRead(temp)) hash = FrameworkIO.Hex(await FrameworkIO.HashAsync(file, ct)).ToLowerInvariant();
+                hash = FrameworkIO.Hex(await FrameworkIO.CopyAndHashAsync(source, destination, ct).ConfigureAwait(false)).ToLowerInvariant();
             var target = BlobPath(hash); Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             // Publish once or reuse the existing verified blob, repairing only an invalid copy.
             await PublishSnapshotAsync(temp, target, hash, ct);
@@ -85,8 +86,7 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
         // Also recover older attachments without a source reference from an unchanged named copy.
-        foreach (var file in (await store.GetAttachmentsAsync(ct: ct)).Where(x => x.MimeType != FolderAttachment.MimeType &&
-            string.Equals(x.Sha256, hash, StringComparison.OrdinalIgnoreCase)))
+        foreach (var file in chatStore.GetFileRecoveryCandidates(hash.ToLowerInvariant(), ct))
             candidates.AddRange(RecoveryPaths(file));
         foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -205,7 +205,11 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         var transferId = FileTransferCrypto.TransferId(fileKey);
         progress?.Report(new(0, file.FileSize, AttachmentPhase.Verifying));
         using (var local = await OpenVerifiedLocalAsync(file.Sha256, ct))
-            if (local is not null && local.Length == file.FileSize) { progress?.Report(new(file.FileSize, file.FileSize)); return target; }
+            if (local is not null && local.Length == file.FileSize)
+            {
+                await chatStore.RepairCachedFileRegistrationAsync(file, file.Sha256.ToLowerInvariant(), transferId, fileKey, ct).ConfigureAwait(false);
+                progress?.Report(new(file.FileSize, file.FileSize)); return target;
+            }
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var peers = await store.GetPeerEndpointsAsync(ct);
         var reachable = new HashSet<Guid>();
@@ -220,30 +224,49 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
     private async Task<bool> TryDownloadFromPeersAsync(IEnumerable<PeerEndpoint> peers, AttachmentDto file, string transferId,
         byte[] fileKey, string target, bool throughRelay, IProgress<FileProgress>? progress, CancellationToken ct, HashSet<Guid>? reachable = null)
     {
-        var remaining = peers.ToList();
+        var online = new HashSet<Guid>(chatStore.PeerPresence.Active());
+        var remaining = peers.OrderByDescending(p => online.Contains(p.NodeId)).ToList();
+        var spent = new Dictionary<Guid, HashSet<PeerEndpoint>>();
         while (remaining.Count > 0)
         {
-            using var selected = await SelectDownloadSourceAsync(remaining, file.FileSize, transferId, throughRelay, progress, ct, reachable).ConfigureAwait(false);
+            using var selected = await SelectDownloadSourceAsync(remaining, file.FileSize, transferId, throughRelay, progress, ct, reachable, spent).ConfigureAwait(false);
             if (selected is null) return false;
             remaining.RemoveAll(p => p.NodeId == selected.Peer.NodeId);
             var temp = target + "." + Guid.NewGuid().ToString("N") + ".part";
+            var readingBody = false;
             try
             {
                 using var abort = ct.Register(() => selected.Client.Close());
                 using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
                 {
+                    readingBody = true;
                     await FileTransferCrypto.ReadAsync(selected.Stream, output, file.FileSize, file.Sha256, fileKey, progress, selected.Client.Close, ct).ConfigureAwait(false);
+                    readingBody = false;
                     await output.FlushAsync(ct).ConfigureAwait(false);
                 }
                 // Decryption checks SHA-256 in the same pass, before publishing the complete file.
                 await PublishSnapshotAsync(temp, target, file.Sha256, ct).ConfigureAwait(false);
                 await chatStore.RegisterFileKeyAsync(file.Sha256.ToLowerInvariant(), file.FileKey, ct).ConfigureAwait(false);
+                try { await chatStore.NotePeerConnectionAsync(selected.Peer.NodeId, ct, selected.Preferred, selected.Peer).ConfigureAwait(false); }
+                catch (Exception ex) when (!ct.IsCancellationRequested &&
+                    ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+                { logger.LogDebug("File route hint could not be persisted for {Node}: {Type}", selected.Peer.NodeId, ex.GetType().Name); }
                 logger.LogInformation("Attachment {Attachment} downloaded and verified: {Bytes} bytes", file.Id, file.FileSize);
                 return true;
             }
             catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
             catch (Exception ex) when (SourceFailure(ex))
-            { logger.LogWarning("File transfer unavailable/invalid on {Node}: {Type}", selected.Peer.NodeId, ex.GetType().Name); }
+            {
+                logger.LogWarning("File transfer unavailable/invalid on {Node}: {Type}", selected.Peer.NodeId, ex.GetType().Name);
+                // Header success is not a completed body. Give the same peer's other known
+                // interfaces a turn after the other candidates, without redialing failed routes.
+                if (readingBody)
+                {
+                    if (!spent.TryGetValue(selected.Peer.NodeId, out var used)) spent[selected.Peer.NodeId] = used = [];
+                    used.UnionWith(selected.Tried);
+                    if (used.Count < 5) remaining.Add(selected.Preferred);
+                }
+            }
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
         return false;
@@ -253,13 +276,16 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         OperationCanceledException or ObjectDisposedException or FormatException or JsonException or NetworkRejection or System.Security.Authentication.AuthenticationException;
     private sealed class DownloadSource(PeerEndpoint peer, TcpClient client, Stream stream) : IDisposable
     {
-        internal PeerEndpoint Peer => peer;
+        internal PeerEndpoint Peer { get; } = peer;
+        internal PeerEndpoint Preferred { get; set; } = peer;
+        internal List<PeerEndpoint> Tried { get; set; } = [];
         internal TcpClient Client => client;
         internal Stream Stream => stream;
         public void Dispose() { stream.Dispose(); client.Close(); }
     }
     private async Task<DownloadSource?> SelectDownloadSourceAsync(List<PeerEndpoint> remaining, long length, string transferId,
-        bool throughRelay, IProgress<FileProgress>? progress, CancellationToken ct, HashSet<Guid>? reachable = null)
+        bool throughRelay, IProgress<FileProgress>? progress, CancellationToken ct, HashSet<Guid>? reachable = null,
+        Dictionary<Guid, HashSet<PeerEndpoint>>? spent = null)
     {
         using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var queue = new Queue<PeerEndpoint>(remaining);
@@ -268,7 +294,9 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         {
             if (queue.Count == 0) return;
             var peer = queue.Dequeue();
-            active.Add((peer, OpenDownloadSourceAsync(peer, length, transferId, throughRelay, progress, race.Token)));
+            HashSet<PeerEndpoint>? excluded = null;
+            spent?.TryGetValue(peer.NodeId, out excluded);
+            active.Add((peer, OpenDownloadSourceAsync(peer, length, transferId, throughRelay, progress, race.Token, excluded)));
         }
         DownloadSource? selected = null;
         StartNext(); StartNext();
@@ -298,25 +326,31 @@ public sealed partial class PeerFileTransferService(NodeOptions options, IDistri
         }
     }
     private async Task<(DownloadSource? Source, bool Reached)> OpenDownloadSourceAsync(PeerEndpoint peer, long length, string transferId,
-        bool throughRelay, IProgress<FileProgress>? progress, CancellationToken ct)
+        bool throughRelay, IProgress<FileProgress>? progress, CancellationToken ct, HashSet<PeerEndpoint>? spent)
     {
         try { faults.ThrowIfBlocked(peer.NodeId); }
         catch (IOException) { return (null, false); }
 
-        try
+        IEnumerable<PeerEndpoint> Routes()
         {
-            return (await OpenDownloadAtAddressAsync(peer, length, transferId, throughRelay, progress, ct).ConfigureAwait(false), true);
+            yield return peer;
+            foreach (var alternate in chatStore.GetAlternatePeerEndpoints(peer, ct)) yield return alternate;
         }
-        catch (Exception ex) when (SourceFailure(ex) && !ct.IsCancellationRequested)
+        var tried = new List<PeerEndpoint>(5);
+        foreach (var route in Routes())
         {
-            logger.LogDebug("File source unavailable on {Node}: {Type}", peer.NodeId, ex.GetType().Name);
-        }
-
-        foreach (var alternate in chatStore.GetAlternatePeerEndpoints(peer, ct))
-        {
-            try { return (await OpenDownloadAtAddressAsync(alternate, length, transferId, throughRelay, progress, ct).ConfigureAwait(false), true); }
+            if (spent?.Contains(route) == true || tried.Contains(route)) continue;
+            // Bound one operation even if discovery changes the alternate directory mid-transfer.
+            if ((spent?.Count ?? 0) + tried.Count >= 5) break;
+            tried.Add(route);
+            try
+            {
+                var source = await OpenDownloadAtAddressAsync(route, length, transferId, throughRelay, progress, ct).ConfigureAwait(false);
+                if (source is not null) { source.Preferred = peer; source.Tried = tried; }
+                return (source, true);
+            }
             catch (Exception ex) when (SourceFailure(ex) && !ct.IsCancellationRequested)
-            { logger.LogDebug("Alternate file route unavailable on {Node}: {Type}", peer.NodeId, ex.GetType().Name); }
+            { logger.LogDebug("File route unavailable on {Node}: {Type}", peer.NodeId, ex.GetType().Name); }
         }
         return (null, false);
     }

@@ -62,7 +62,7 @@ internal sealed class DesktopArm(Guid conversation, RemoteDesktopPeer peer, int 
 public sealed partial class MainForm
 {
     private DesktopArm? _desktopArm;
-    private bool _desktopPreviewEnabled, _settingDesktopCheck, _openingDesktopOptions, _desktopPulse;
+    private bool _settingDesktopCheck, _openingDesktopOptions, _desktopPulse;
     private int _desktopWindowsRevoked;
     private readonly System.Windows.Forms.Timer _desktopArmedTimer = new() { Interval = 500 };
     private RemoteDesktopCredentialStore? _desktopCredentials;
@@ -73,10 +73,13 @@ public sealed partial class MainForm
         _desktopArmedTimer.Tick += (_, _) =>
         {
             if (_desktopArm is not { } arm) return;
-            if ((!arm.Taken && arm.Expired) || ActiveRemoteSessionChat()?.Id != arm.Conversation ||
-                Volatile.Read(ref _desktopWindowsRevoked) != 0)
+            var current = ActivePrivateChat();
+            if (Volatile.Read(ref _desktopWindowsRevoked) != 0 || DesktopShareHasLostLocalStop() ||
+                (!KeepEstablishedDesktopSession() &&
+                    ((!arm.Taken && arm.Expired) || StopDesktopArmForPresence(arm, current?.Id, current?.Presence == PresenceStatus.Online))))
                 ClearDesktopArm(true);
-            else _chat.SetRemoteArmed(true, _desktopPulse = !_desktopPulse);
+            else if (current?.Id == arm.Conversation) _chat.SetRemoteArmed(true, _desktopPulse = !_desktopPulse);
+            else _chat.SetRemoteArmed(false, false);
         };
         SystemEvents.SessionSwitch += DesktopSessionChanged;
         SystemEvents.PowerModeChanged += DesktopPowerChanged;
@@ -94,21 +97,24 @@ public sealed partial class MainForm
     }
 
 
-    private bool ConfirmDesktopPreview()
+    internal static string DesktopPrivilegeNotice(bool administrator) => administrator
+        ? "LanChat đang chạy với quyền quản trị nên không thể bắt đầu phiên điều khiển từ xa. Phiên không cấp quyền quản trị cho máy đối diện. " +
+          "Bạn có thể đề nghị Chỉ xem màn hình để hướng dẫn người tại máy thực hiện tác vụ cần quyền quản trị."
+        : "LanChat chưa xác minh được quyền người dùng thường. Không thể cấp quyền điều khiển ở trạng thái này; " +
+          "có thể sử dụng Chỉ xem màn hình nếu người ở máy chia sẻ đồng ý.";
+
+    private bool CheckDesktopPrivileges()
     {
-        if (_desktopPreviewEnabled) return true;
+        // Check process privileges at each attempt; the explicit dialog presents the safety notice.
         if (!DesktopIntegrity.CanControl())
         {
-            UiInteraction.Warn(RemoteDialogContext, "Hãy mở LanChat với quyền người dùng thường để dùng điều khiển màn hình.");
+            var administrator = false;
+            try { administrator = Program.IsAdministrator(); }
+            catch (System.Security.SecurityException) { }
+            catch (UnauthorizedAccessException) { }
+            UiInteraction.Warn(RemoteDialogContext, DesktopPrivilegeNotice(administrator));
             return false;
         }
-        if (MessageBox.Show(UiInteraction.Owner(RemoteDialogContext),
-            "Đây là bản thử nghiệm điều khiển chuột/phím trên màn hình Windows đã chọn. " +
-            "Chỉ dùng qua LAN với người bạn biết. Không điều khiển màn hình khóa, UAC hoặc ứng dụng nâng quyền. " +
-            "Chưa nghiệm thu điều khiển trên hai máy thật. Bật thử cho lần mở LanChat này?",
-            "Điều khiển từ xa · Thử nghiệm", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-            MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
-        _desktopPreviewEnabled = true;
         return true;
     }
 
@@ -123,7 +129,7 @@ public sealed partial class MainForm
         byte[]? password = null;
         try
         {
-            if (!ConfirmDesktopPreview()) return;
+            if (!CheckDesktopPrivileges()) return;
             var peer = await service.GetDesktopPeerAsync(chat.Id, _lifetime.Token);
             if (!CanArmFor(chat.Id) || !ReferenceEquals(_remoteActions, clickedDialog)) return;
             using var options = new RemoteDesktopOptions(chat.DisplayName, owner: true,
@@ -179,7 +185,7 @@ public sealed partial class MainForm
     private bool CanArmFor(Guid chat) => _remoteScreenWindow is null && CanUseDesktopConsent(chat);
 
     private bool CanUseDesktopConsent(Guid chat) => !IsDisposed && !Disposing && IsHandleCreated &&
-        Visible && WindowState != FormWindowState.Minimized && _desktopPreviewEnabled &&
+        Visible && WindowState != FormWindowState.Minimized &&
         Volatile.Read(ref _desktopWindowsRevoked) == 0 &&
         ActivePrivateChat() is { Presence: PresenceStatus.Online } active && active.Id == chat;
 
@@ -203,7 +209,7 @@ public sealed partial class MainForm
     private async Task StartDesktopViewerAsync()
     {
         if (_openingDesktopOptions || _remoteScreenWindow is not null || ActivePrivateChat() is not { Presence: PresenceStatus.Online } chat) return;
-        if (!ConfirmDesktopPreview()) return;
+        if (!CheckDesktopPrivileges()) return;
         _openingDesktopOptions = true;
         Interlocked.Exchange(ref _desktopWindowsRevoked, 0);
         byte[]? password = null;

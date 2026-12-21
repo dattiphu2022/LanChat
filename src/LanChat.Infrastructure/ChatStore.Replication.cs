@@ -32,8 +32,10 @@ public sealed partial class ChatStore
             ActorUserId = s.UserId, EntityId = entityId, ConversationId = conversationId, Type = type,
             EncryptionKey = Device.PublicKeys.EncryptionKey, SigningKey = Device.PublicKeys.SigningKey,
             PhysicalTicks = s.PhysicalTicks, LogicalCounter = s.LogicalCounter, CreatedAtTicks = DateTime.UtcNow.Ticks };
+        if (type != ReplicationEventType.UserProfileUpdated)
+            audience ??= ActiveMessageAudience(db, entityId, conversationId!.Value);
         e.PayloadJson = type == ReplicationEventType.UserProfileUpdated ? JsonSerializer.Serialize(payload) :
-            EncryptEvent(db, e.Id, payload, audience ?? ActiveMessageAudience(db, entityId, conversationId!.Value));
+            EncryptEvent(db, e.Id, payload, audience!);
         if (e.PayloadJson.Length > MaxEventPayloadChars) throw new ArgumentException("Nội dung đồng bộ vượt giới hạn.");
         e.Signature = Device.Sign(options.ClusterId, "event", ToEvent(e));
         db.Insert(e); db.Insert(new OutboxItem { Id = LanChat.Domain.AppIdentity.NewId(), ReplicationEventId = e.Id });
@@ -42,6 +44,12 @@ public sealed partial class ChatStore
         cursor.LastOriginSequence = s.EventSequence;
         db.SaveChanges();
         await ProjectEntityAsync(db, e.EntityId, ct);
+        // Only local emissions are queued. Delivery/read receipts remain durable and batched,
+        // rather than competing with an interactive action or echoing a received event.
+        if (audience is not null && InteractiveEventCommitted is not null &&
+            type is (ReplicationEventType.MessageCreated or ReplicationEventType.MessageEdited or
+                ReplicationEventType.MessageRecalled or ReplicationEventType.ReactionChanged))
+            (db.InteractiveEvents ??= []).Add((e.Id, audience));
         return ToEvent(e);
     }
     private async Task EmitMessageAsync(ChatDbContext db, LocalSettings s, Message message, AttachmentDto[]? attachments, CancellationToken ct, MessageMention[]? mentions = null)

@@ -2,7 +2,7 @@
 
 ## Cách đọc kết quả
 
-Các mục có phiên bản hoặc ngày bên dưới lưu kết quả của lần kiểm chứng tương ứng, không xác nhận bộ cài hay cây mã hiện tại đã nghiệm thu ở nơi sử dụng. Hướng dẫn hiện tại ở [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md). Thử nghiệm thu 2.0.0 theo [danh sách trên hai PC thật](ACCEPTANCE.md#bổ-sung-tiêu-chí-cho-cây-mã-200-hiện-tại).
+Các mục có phiên bản hoặc ngày bên dưới lưu kết quả của lần kiểm chứng tương ứng, không xác nhận bộ cài hay cây mã hiện tại đã nghiệm thu ở nơi sử dụng. Hướng dẫn hiện tại ở [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md). Thử nghiệm thu 2.1.0 theo [danh sách trên hai PC thật](ACCEPTANCE.md#bổ-sung-tiêu-chí-cho-cây-mã-210-hiện-tại).
 
 Kiểm thử dùng dữ liệu tổng hợp hoặc hai tiến trình trên một máy không chứng minh chất lượng chia sẻ/điều khiển, thời gian khôi phục, thiết bị nhập, DPI, hay tiêu thụ CPU/RAM trên mạng và máy thật. Với bộ cài cùng số phiên bản, đối chiếu tên, ngày build, hash và cây mã đã dùng trước khi gắn kết quả.
 

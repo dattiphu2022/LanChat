@@ -5,7 +5,7 @@ using LanChat.WinForms.Controls;
 
 namespace LanChat.WinForms.Forms;
 
-/// <summary>A non-activating border on the shared display plus a small local stop affordance.</summary>
+/// <summary>Non-activating screen borders and the emergency stop affordance for an active share.</summary>
 internal sealed class RemoteShareIndicator : IDisposable
 {
     private readonly Screen _screen;
@@ -14,24 +14,25 @@ internal sealed class RemoteShareIndicator : IDisposable
     private readonly Action _stop;
     private readonly Action? _resume;
     private readonly Func<bool>? _inputConfirmationRequired;
+    private readonly Action<string, bool>? _desktopNotice;
     private System.Windows.Forms.Timer? _inputNoticeTimer;
     private long _inputPauseStarted;
-    private string _presentedNotice = "";
+    private string? _presentedNotice;
     private bool _presentedResume;
     private readonly List<Form> _windows = new(5);
-    private IndicatorWindow? _button;
-    private Label? _notice;
-    private Button? _resumeButton;
-    private Button? _stopButton;
-    private Rectangle _working;
+    private IntPtr _hotkeyWindow;
+    private int _hotkeyRegistered;
     private RemotePilotStatus _status;
     private bool _closing;
     private IntPtr[] _visibleWindows = Array.Empty<IntPtr>();
     private const int HotkeyId = 0x4C53;
 
     internal RemoteShareIndicator(Screen screen, string peer, bool desktop, Action stop, Action? resume = null,
-        Func<bool>? inputConfirmationRequired = null)
-    { _screen = screen; _peer = peer; _desktop = desktop; _stop = stop; _resume = resume; _inputConfirmationRequired = inputConfirmationRequired; }
+        Func<bool>? inputConfirmationRequired = null, Action<string, bool>? desktopNotice = null)
+    {
+        _screen = screen; _peer = peer; _desktop = desktop; _stop = stop; _resume = resume;
+        _inputConfirmationRequired = inputConfirmationRequired; _desktopNotice = desktopNotice;
+    }
 
     internal static Rectangle[] BorderSegments(Rectangle screen)
     {
@@ -64,8 +65,10 @@ internal sealed class RemoteShareIndicator : IDisposable
     internal bool TryShow()
     {
         var screen = _screen.Bounds;
-        _working = Rectangle.Intersect(screen, _screen.WorkingArea);
-        if (_working.Width < 130 || _working.Height < 50) return false;
+        var working = Rectangle.Intersect(screen, _screen.WorkingArea);
+        if (screen.Width < 2 || screen.Height < 3 ||
+            (_desktop ? _desktopNotice is null : working.Width < 130 || working.Height < 50))
+            return false;
         foreach (var segment in BorderSegments(screen))
         {
             var border = CreateBorderWindow(segment, Stop);
@@ -75,45 +78,35 @@ internal sealed class RemoteShareIndicator : IDisposable
             if (!PlaceBorderWindow(border, segment)) return false;
         }
 
-        var caption = (_desktop ? "Đang cho phép " + _peer + " điều khiển" : "Đang chia sẻ cho " + _peer);
-        var stop = CreateStopButton(_desktop, Stop);
-        var button = new IndicatorWindow(false, Stop) { AccessibleName = caption, Text = caption,
-            BackColor = Color.LightCoral };
-        _button = button;
-        _stopButton = stop;
-        var stack = Theme.Stack(3);
-        stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var notice = Theme.Label("", 9);
-        notice.Visible = false;
-        _notice = notice;
-        var resume = Theme.Secondary("Tiếp tục chia sẻ", UiIcon.Check);
-        resume.Dock = DockStyle.Fill;
-        resume.AccessibleName = "Tiếp tục chia sẻ trên máy này";
-        resume.Visible = false;
-        _resumeButton = resume;
-        resume.Click += (_, _) =>
-        {
-            if ((_status == RemotePilotStatus.AwaitingLocalResume ||
-                (_status == RemotePilotStatus.PausedInput && _inputConfirmationRequired?.Invoke() == true)) && IsVisible)
-                _resume?.Invoke();
-        };
-        stack.Controls.Add(notice, 0, 0);
-        stack.Controls.Add(resume, 0, 1);
-        stack.Controls.Add(stop, 0, 2);
-        button.Controls.Add(stack);
-        var tips = new ToolTip();
-        tips.SetToolTip(stop, caption + (_desktop ? " · Ctrl+Alt+Shift+F10 để dừng" : ""));
-        button.Disposed += (_, _) => tips.Dispose();
-        FitFloatingButton(false, false);
-        if (_desktop && !RegisterHotKey(button.Handle, HotkeyId, 0x4000 | 1 | 2 | 4, 0x79))
-        { button.Dispose(); return false; }
-        Track(button);
         if (_desktop)
         {
+            // Use the already-visible, click-through border HWND. No extra top-level
+            // window or input capture is needed to receive the stop hotkey.
+            var hotkeyWindow = _windows[0].Handle;
+            if (!RegisterHotKey(hotkeyWindow, HotkeyId, 0x4000 | 1 | 2 | 4, 0x79)) return false;
+            _hotkeyWindow = hotkeyWindow;
+            Volatile.Write(ref _hotkeyRegistered, 1);
             _inputNoticeTimer = new System.Windows.Forms.Timer { Interval = 250 };
             _inputNoticeTimer.Tick += (_, _) => ApplyDesktopNotice();
+        }
+        else
+        {
+            // View-only still has its independent local stop window.
+            var caption = "Đang chia sẻ cho " + _peer;
+            var stop = CreateStopButton(desktop: false, Stop);
+            var window = new IndicatorWindow(false, Stop) { AccessibleName = caption, Text = caption,
+                BackColor = Color.LightCoral };
+            var stack = Theme.Stack(1);
+            stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            stack.Controls.Add(stop, 0, 0);
+            window.Controls.Add(stack);
+            var tips = new ToolTip();
+            tips.SetToolTip(stop, caption);
+            window.Disposed += (_, _) => tips.Dispose();
+            var width = Math.Min(Math.Max(stop.PreferredSize.Width + stop.Margin.Horizontal + 8, 128), working.Width - 16);
+            var height = Math.Min(Math.Max(stop.PreferredSize.Height + stop.Margin.Vertical + 6, 34), working.Height - 16);
+            window.Bounds = new Rectangle(working.Right - width - 8, working.Bottom - height - 8, width, height);
+            Track(window);
         }
         Volatile.Write(ref _visibleWindows, _windows.Select(window => window.Handle).ToArray());
         return _visibleWindows.Take(4).All(window => GetLayeredWindowAttributes(window, out _, out var alpha, out var flags) &&
@@ -140,7 +133,7 @@ internal sealed class RemoteShareIndicator : IDisposable
         bool inputConfirmationRequired = false, bool inputStillWaiting = false) => status switch
     {
         RemotePilotStatus.PausedInput when inputConfirmationRequired => ("Cần xác nhận tại máy này", true),
-        RemotePilotStatus.PausedInput when inputStillWaiting => ("Chờ cửa sổ sẵn sàng…", false),
+        RemotePilotStatus.PausedInput when inputStillWaiting => ("Chờ cửa sổ ổn định. Nếu kéo dài, thả chuột/phím và trở về màn hình chia sẻ.", false),
         RemotePilotStatus.PausedDesktop => ("Tạm dừng chia sẻ", false),
         RemotePilotStatus.AwaitingLocalResume => ("Cần bạn xác nhận lại", true),
         RemotePilotStatus.Reconnecting => ("Đang kết nối lại…", false),
@@ -149,7 +142,7 @@ internal sealed class RemoteShareIndicator : IDisposable
 
     internal void UpdateDesktopStatus(RemotePilotStatus status)
     {
-        if (!_desktop || _closing || _notice is null || _resumeButton is null || _status == status) return;
+        if (!_desktop || _closing || _status == status) return;
         _status = status;
         _inputPauseStarted = status == RemotePilotStatus.PausedInput ? Stopwatch.GetTimestamp() : 0;
         if (_inputNoticeTimer is not null) _inputNoticeTimer.Enabled = status == RemotePilotStatus.PausedInput;
@@ -158,7 +151,7 @@ internal sealed class RemoteShareIndicator : IDisposable
 
     private void ApplyDesktopNotice()
     {
-        if (_closing || _notice is null || _resumeButton is null) return;
+        if (_closing || _desktopNotice is null) return;
         bool inputStillWaiting = _status == RemotePilotStatus.PausedInput &&
             Stopwatch.GetTimestamp() - _inputPauseStarted >= Stopwatch.Frequency;
         var (text, allowLocalResume) = DesktopNotice(_status,
@@ -167,34 +160,26 @@ internal sealed class RemoteShareIndicator : IDisposable
         if (text == _presentedNotice && showResume == _presentedResume) return;
         _presentedNotice = text;
         _presentedResume = showResume;
-        _notice.Text = text;
-        _notice.Visible = text.Length != 0;
-        _resumeButton.Visible = showResume;
-        FitFloatingButton(text.Length != 0, showResume);
+        _desktopNotice(text, showResume);
     }
 
-    private void FitFloatingButton(bool showNotice, bool showResume)
+    internal void RequestLocalResume()
     {
-        if (_button is not { } button || _stopButton is not { } stop || _notice is not { } notice || _resumeButton is not { } resume)
-            return;
-        var width = Math.Max(stop.PreferredSize.Width + stop.Margin.Horizontal + 8, _desktop ? 110 : 128);
-        if (showResume) width = Math.Max(width, resume.PreferredSize.Width + resume.Margin.Horizontal + 8);
-        if (showNotice) width = Math.Max(width, 164);
-        width = Math.Min(width, _working.Width - 16);
-        notice.MaximumSize = new Size(Math.Max(1, width - notice.Margin.Horizontal - 8), 0);
-        var height = Math.Max(stop.PreferredSize.Height + stop.Margin.Vertical + 6, _desktop ? 30 : 34);
-        if (showNotice) height += notice.PreferredHeight + notice.Margin.Vertical;
-        if (showResume) height += resume.PreferredSize.Height + resume.Margin.Vertical;
-        height = Math.Min(height, _working.Height - 16);
-        button.Bounds = new Rectangle(_working.Right - width - 8, _working.Bottom - height - 8, width, height);
+        if ((_status == RemotePilotStatus.AwaitingLocalResume ||
+            (_status == RemotePilotStatus.PausedInput && _inputConfirmationRequired?.Invoke() == true)) && IsVisible)
+            _resume?.Invoke();
     }
+
+    internal static bool HasExpectedStopSurfaces(bool desktop, int count, bool hotkeyRegistered) =>
+        desktop ? count == 4 && hotkeyRegistered : count == 5;
 
     internal bool IsVisible
     {
         get
         {
             var windows = Volatile.Read(ref _visibleWindows);
-            return windows.Length == 5 && windows.All(window => IsWindowVisible(window) &&
+            return HasExpectedStopSurfaces(_desktop, windows.Length, Volatile.Read(ref _hotkeyRegistered) != 0) &&
+                windows.All(window => IsWindowVisible(window) &&
                 !IsIconic(window) && (DwmGetWindowAttribute(window, 14, out var cloaked, sizeof(int)) != 0 || cloaked == 0));
         }
     }
@@ -217,7 +202,7 @@ internal sealed class RemoteShareIndicator : IDisposable
         _inputNoticeTimer?.Dispose();
         _inputNoticeTimer = null;
         Volatile.Write(ref _visibleWindows, Array.Empty<IntPtr>());
-        if (_desktop && _button is { IsHandleCreated: true }) UnregisterHotKey(_button.Handle, HotkeyId);
+        if (Interlocked.Exchange(ref _hotkeyRegistered, 0) != 0) UnregisterHotKey(_hotkeyWindow, HotkeyId);
         foreach (var form in _windows) form.Dispose();
         _windows.Clear();
     }

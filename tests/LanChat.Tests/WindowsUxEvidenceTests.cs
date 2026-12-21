@@ -13,11 +13,11 @@ namespace LanChat.Tests;
 
 public sealed partial class WindowsUiTests
 {
-    [Fact]
+    [CaptureEvidenceFact("LANCHAT_UX_EVIDENCE")]
+    [Trait("Mode", "DesktopEvidence")]
     public async Task CaptureResponsiveWorkspaceAndMeasureConversationSwitches()
     {
-        var output = Environment.GetEnvironmentVariable("LANCHAT_UX_EVIDENCE");
-        if (string.IsNullOrEmpty(output)) return; // Opt-in benchmark, same fixture before and after.
+        var output = Environment.GetEnvironmentVariable("LANCHAT_UX_EVIDENCE")!;
         Directory.CreateDirectory(output);
         var cluster = Guid.NewGuid(); var secret = FrameworkIO.RandomBytes(32);
         await using var local = new TestNode(cluster, secret, "Người thử nghiệm");

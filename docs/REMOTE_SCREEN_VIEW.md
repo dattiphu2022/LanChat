@@ -13,7 +13,7 @@ Mỗi lần chỉ có một người xem, một màn hình và một phiên. Tí
 ## Chất lượng và hiệu năng
 
 - Nguồn 1920×1080 giữ nguyên 1080p; nguồn nhỏ không bị phóng lên, nguồn lớn thu theo tỷ lệ trong giới hạn 1920×1080. Tốc độ không cố định ở 30 hình/giây: tối đa 5 lần lấy ảnh/giây khi thay đổi và 2 lần/giây khi tĩnh, giảm thêm theo tốc độ kết nối và máy xem.
-- Dùng API GDI có sẵn của Windows, không có bộ mã hóa GPU hoặc thư viện mới. Sau khung đầu chỉ gửi các vùng khác ảnh trước, không gửi lại ảnh tĩnh. Một khung tối đa đang truyền/đợi máy xem xác nhận, không xếp hàng khung cũ.
+- Dùng API GDI có sẵn của Windows, gồm cả cửa sổ lớp phủ thông thường mà Windows cho phép chụp trên màn hình đã được người dùng chọn; không chụp màn hình bảo mật hoặc nội dung bị Windows loại khỏi ảnh. Không có bộ mã hóa GPU hoặc thư viện mới. Sau khung đầu chỉ gửi các vùng khác ảnh trước, không gửi lại ảnh tĩnh. Một khung tối đa đang truyền/đợi máy xem xác nhận, không xếp hàng khung cũ.
 - Giới hạn dữ liệu ảnh ở khoảng 2 MiB/giây. Ảnh nhiều nhiễu hoặc toàn bộ màn hình liên tục thay đổi có thể cập nhật chậm hơn để nhường băng thông cho LanChat. Không phù hợp phát video/màn hình chơi game tốc độ cao.
 - Định dạng tương thích .NET Framework 4.8/MIT của LanChat. Có kiểm thử tự động bằng ảnh tổng hợp cho đường truyền, đồng ý/từ chối, ngắt kết nối, chống giả thiết bị và kích thước 1080p. Các số đo thực tế phụ thuộc hai máy và mạng.
 

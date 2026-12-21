@@ -19,12 +19,15 @@ internal sealed class PeerPresenceState
         lock (_gate) return _known.TryGetValue(node, out var sample) ? sample : null;
     }
 
-    internal bool Record(Guid node)
+    internal bool Record(Guid node) => Record(node, out _);
+
+    internal bool Record(Guid node, out bool known)
     {
         lock (_gate)
         {
             var now = Timestamp();
-            var changed = !_known.TryGetValue(node, out var previous) || !previous.ReportedOnline ||
+            known = _known.TryGetValue(node, out var previous);
+            var changed = !known || !previous.ReportedOnline ||
                 Age(previous.Timestamp, now) > ChatStore.PeerPresenceWindow;
             _known[node] = new(now, UtcTicks(), true);
             return changed;

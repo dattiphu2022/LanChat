@@ -5,6 +5,7 @@ using LanChat.Infrastructure;
 using LanChat.WinForms;
 using System.Reflection;
 using LanChat.WinForms.Forms;
+using LanChat.WinForms.Controls;
 using Xunit;
 
 namespace LanChat.Tests;
@@ -34,26 +35,87 @@ public sealed partial class WindowsUiTests
     });
 
     [Fact]
-    public Task RemoteDesktopIndicatorKeepsACompactLocalStopAndNoRoutineResume() => OnUi(_ =>
+    public Task RemoteDesktopStopIsInChatAndResumeAppearsOnlyWhenRequired() => OnUi(host =>
     {
+        using var chat = new ChatViewControl();
+        host.Controls.Add(chat);
+        var surface = chat.DesktopShare;
+        var stop = Button(surface, "Dừng điều khiển");
+        var resume = Button(surface, "Tiếp tục chia sẻ");
         var stopped = 0;
-        using var desktopStop = RemoteShareIndicator.CreateStopButton(desktop: true, () => ++stopped);
-        using var viewStop = RemoteShareIndicator.CreateStopButton(desktop: false, () => { });
-        Assert.Equal("Dừng điều khiển", desktopStop.Text);
-        Assert.Equal("Dừng điều khiển và chia sẻ màn hình", desktopStop.AccessibleName);
-        Assert.True(desktopStop.PreferredSize.Height + desktopStop.Margin.Vertical <
-            viewStop.PreferredSize.Height + viewStop.Margin.Vertical);
-        desktopStop.PerformClick();
+        var resumed = 0;
+        surface.StopRequested += () => ++stopped;
+        surface.ResumeRequested += () => ++resumed;
+        Assert.False(surface.Visible);
+
+        surface.Present("");
+        Assert.True(surface.HasVisibleStop);
+        Assert.False(resume.Visible);
+        Assert.Equal("Dừng điều khiển và chia sẻ màn hình", stop.AccessibleName);
+        Assert.Same(host, stop.FindForm());
+        stop.PerformClick();
         Assert.Equal(1, stopped);
+
+        surface.Present("Đang kết nối lại…");
+        Assert.True(surface.HasVisibleStop);
+        Assert.False(resume.Visible);
+
+        surface.Present("Cần bạn xác nhận lại", allowLocalResume: true);
+        Assert.True(resume.Visible);
+        resume.PerformClick();
+        Assert.Equal(1, resumed);
+        surface.Present(null);
+        Assert.False(surface.HasVisibleStop);
+
+        Assert.True(RemoteShareIndicator.HasExpectedStopSurfaces(desktop: true, count: 4, hotkeyRegistered: true));
+        Assert.False(RemoteShareIndicator.HasExpectedStopSurfaces(desktop: true, count: 4, hotkeyRegistered: false));
+        Assert.False(RemoteShareIndicator.HasExpectedStopSurfaces(desktop: true, count: 5, hotkeyRegistered: true));
+        Assert.True(RemoteShareIndicator.HasExpectedStopSurfaces(desktop: false, count: 5, hotkeyRegistered: false));
         Assert.Equal(("", false), RemoteShareIndicator.DesktopNotice(RemotePilotStatus.Granted));
         Assert.Equal(("Đang kết nối lại…", false), RemoteShareIndicator.DesktopNotice(RemotePilotStatus.Reconnecting));
         Assert.False(RemoteShareIndicator.DesktopNotice(RemotePilotStatus.PausedDesktop).AllowLocalResume);
         Assert.Equal(("", false), RemoteShareIndicator.DesktopNotice(RemotePilotStatus.PausedInput));
-        Assert.Equal(("Chờ cửa sổ sẵn sàng…", false), RemoteShareIndicator.DesktopNotice(RemotePilotStatus.PausedInput, inputStillWaiting: true));
+        var waiting = RemoteShareIndicator.DesktopNotice(RemotePilotStatus.PausedInput, inputStillWaiting: true);
+        Assert.StartsWith("Chờ cửa sổ ổn định.", waiting.Notice);
+        Assert.False(waiting.AllowLocalResume);
         Assert.True(RemoteShareIndicator.DesktopNotice(RemotePilotStatus.PausedInput, inputConfirmationRequired: true).AllowLocalResume);
         Assert.True(RemoteShareIndicator.DesktopNotice(RemotePilotStatus.AwaitingLocalResume).AllowLocalResume);
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task RemoteDesktopStopRemainsReachableAtNarrowChatWidths() => OnUi(host =>
+    {
+        using var chat = new ChatViewControl();
+        host.Controls.Add(chat);
+        var surface = chat.DesktopShare;
+        var stop = Button(surface, "Dừng điều khiển");
+        var stopped = 0;
+        surface.StopRequested += () => ++stopped;
+        foreach (var width in new[] { 430, 320 })
+        {
+            host.ClientSize = new Size(width, 650);
+            surface.Present("Chờ cửa sổ ổn định. Nếu kéo dài, nhả chuột/phím và trở về màn hình đã chọn.");
+            host.PerformLayout(); chat.PerformLayout(); surface.PerformLayout();
+            Assert.True(surface.HasVisibleStop);
+            Assert.True(surface.ClientRectangle.Contains(stop.Bounds), $"Stop {stop.Bounds} escaped {surface.ClientRectangle} at {width}px");
+            stop.PerformClick();
+        }
+        Assert.Equal(2, stopped);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void RemoteDesktopPrivilegeWarningSeparatesAdministratorAndUnverifiedRights()
+    {
+        var elevated = MainForm.DesktopPrivilegeNotice(administrator: true);
+        Assert.Contains("đang chạy với quyền quản trị nên không thể bắt đầu phiên điều khiển", elevated);
+        Assert.Contains("không cấp quyền quản trị cho máy đối diện", elevated);
+        Assert.Contains("Chỉ xem màn hình", elevated);
+        var unknown = MainForm.DesktopPrivilegeNotice(administrator: false);
+        Assert.Contains("chưa xác minh", unknown);
+        Assert.Contains("Không thể cấp quyền điều khiển", unknown);
+    }
 
     [Fact]
     public Task RemoteDesktopAuthorizationShowsDeviceAndDisplayInFirstDialog() => OnUi(_ =>
@@ -62,7 +124,7 @@ public sealed partial class WindowsUiTests
         using var options = new RemoteDesktopOptions("Máy thử", owner: true, verifiedPeer: peer);
         Assert.Contains(Children(options).OfType<Label>(), label =>
             label.Text.Contains("Máy thử") && label.Text.Contains("01234567") &&
-            label.Text.Contains("một phiên trong 2 phút") && label.Text.Contains("không hỏi lại"));
+            label.Text.Contains("một phiên trong 2 phút") && label.Text.Contains("không hỏi lại") && label.Text.Contains("không cấp quyền quản trị"));
         var monitor = Children(options).OfType<ComboBox>().Single(box => box.AccessibleName == "Màn hình cho phép điều khiển");
         Assert.NotEmpty(monitor.Items);
         Assert.NotNull(options.Display);
@@ -90,21 +152,83 @@ public sealed partial class WindowsUiTests
     });
 
     [Fact]
-    public void RemoteTrayContinuationRequiresAnActiveOwnerShareAndExactSelectedConversation()
+    public void RemoteOwnerRequiresReachableChatStopOrTrayStop()
+    {
+        Assert.True(MainForm.MissingDesktopOwnerStop(ownerShare: true, visibleChatStop: false, availableTrayStop: false));
+        Assert.False(MainForm.MissingDesktopOwnerStop(ownerShare: true, visibleChatStop: false, availableTrayStop: true));
+        Assert.False(MainForm.MissingDesktopOwnerStop(ownerShare: true, visibleChatStop: true, availableTrayStop: false));
+        Assert.False(MainForm.MissingDesktopOwnerStop(ownerShare: false, visibleChatStop: false, availableTrayStop: false));
+    }
+
+    [Fact]
+    public void EstablishedOwnerCanChangeChatsWithoutLosingTheGrantWhenTrayStopRemains()
+    {
+        var shared = Guid.NewGuid();
+        var otherChat = Guid.NewGuid();
+        var peer = new RemoteDesktopPeer(Guid.NewGuid(), "test device");
+        using var arm = new DesktopArm(shared, peer, 0, null, new DesktopShareDisplay("test screen", new Rectangle(0, 0, 800, 600)));
+        Assert.True(arm.TryTake(new RemoteScreenOffer(shared, peer.Node, "Test", Desktop: true, DesktopBinding: peer.Binding), shared));
+
+        // The same session stays bound to the opening chat even as the selected chat and online indicator change.
+        var keep = MainForm.KeepEstablishedDesktopOwner(arm.Taken, true, arm.Conversation, shared,
+            revoked: false, localStopAvailable: true);
+        Assert.True(keep);
+        Assert.False(MainForm.StopDesktopArmForPresence(arm, otherChat, online: true, keepEstablished: keep));
+        Assert.False(MainForm.StopTrackedScreenForContext(shared, otherChat, keep));
+        // No selected chat means another network/view is selected or the pane is hidden/minimized.
+        Assert.False(MainForm.StopDesktopArmForPresence(arm, null, online: false, keepEstablished: keep));
+        Assert.False(MainForm.StopTrackedScreenForContext(shared, null, keep));
+        Assert.True(MainForm.StopTrackedScreenForContext(shared, null, keepEstablished: false));
+    }
+
+    [Fact]
+    public void OwnerContinuationRequiresEstablishedGrantMatchingOriginAndReachableStop()
     {
         var chat = Guid.NewGuid();
-        var another = Guid.NewGuid();
-        bool Keep(bool tray = true, bool taken = true, bool active = true, Guid? selected = null,
-            Guid? tracked = null, bool revoked = false) => MainForm.KeepDesktopShareOnTrayHide(
-                tray, taken, active, chat, tracked ?? chat, selected ?? chat, revoked);
-        Assert.True(Keep());
-        Assert.False(Keep(tray: false)); // Ordinary tab/window hiding is not a tray action.
-        Assert.False(Keep(taken: false)); // A waiting consent must never start while hidden.
-        Assert.False(Keep(active: false)); // No authenticated frame/status, no visible stop, or not an owner share.
-        Assert.False(Keep(selected: another));
-        Assert.False(Keep(tracked: another));
-        Assert.False(Keep(revoked: true));
-        Assert.False(MainForm.KeepDesktopShareOnTrayHide(true, true, true, null, null, null, false));
+        var other = Guid.NewGuid();
+        Assert.True(MainForm.KeepEstablishedDesktopOwner(true, true, chat, chat, false, true));
+        Assert.False(MainForm.KeepEstablishedDesktopOwner(false, true, chat, chat, false, true));
+        Assert.False(MainForm.KeepEstablishedDesktopOwner(true, false, chat, chat, false, true));
+        Assert.False(MainForm.KeepEstablishedDesktopOwner(true, true, chat, other, false, true));
+        Assert.False(MainForm.KeepEstablishedDesktopOwner(true, true, chat, chat, true, true));
+        Assert.False(MainForm.KeepEstablishedDesktopOwner(true, true, chat, chat, false, false));
+        Assert.False(MainForm.KeepEstablishedDesktopOwner(true, true, null, null, false, true));
+    }
+
+    [Fact]
+    public void ViewerOnlyContinuesOutOfContextAfterAcceptanceWhileStillLive()
+    {
+        var originalChat = Guid.NewGuid();
+        var elsewhere = Guid.NewGuid();
+        Assert.True(MainForm.StopTrackedScreenForContext(originalChat, elsewhere,
+            MainForm.KeepEstablishedDesktopViewer(false, false, originalChat, false)));
+        var accepted = MainForm.KeepEstablishedDesktopViewer(true, false, originalChat, false);
+        Assert.False(MainForm.StopTrackedScreenForContext(originalChat, elsewhere, accepted));
+        Assert.False(MainForm.StopTrackedScreenForContext(originalChat, null, accepted));
+        Assert.False(MainForm.KeepEstablishedDesktopViewer(true, true, originalChat, false));
+        Assert.False(MainForm.KeepEstablishedDesktopViewer(true, false, originalChat, true));
+        Assert.False(MainForm.KeepEstablishedDesktopViewer(true, false, null, false));
+    }
+
+    [Fact]
+    public void TrayStopRemainsScopedToTheOriginalSessionAndCannotStopItsReplacement()
+    {
+        var original = new object();
+        var newer = new object();
+        object? current = original;
+        var running = true;
+        var stopped = new List<object>();
+        var stop = MainForm.BindDesktopStop(original, () => current, _ => running, stopped.Add);
+        stop();
+        Assert.Same(original, Assert.Single(stopped));
+        running = false;
+        stop();
+        running = true;
+        current = newer;
+        stop();
+        current = null;
+        stop();
+        Assert.Same(original, Assert.Single(stopped));
     }
 
     [Fact]
@@ -116,6 +240,9 @@ public sealed partial class WindowsUiTests
             new WindowsStartup(directory), service) { Opacity = 0 };
         workspace.Show(host);
         Assert.False(workspace.TraySessionVisibleIndicatorAllowed);
+        var tray = Assert.IsType<NotifyIcon>(typeof(NetworkWorkspace).GetField("_tray",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(workspace));
+        Assert.Contains(tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>(), item => item.Text == "Dừng điều khiển");
         // The actual WinForms Close() follows the same UserClosing route as clicking X.
         workspace.Close();
         Assert.False(workspace.IsDisposed);
@@ -243,7 +370,13 @@ public sealed partial class WindowsUiTests
         Assert.True(picture.DesktopKey!(30, false));
         input.Mark(RemotePilotStatus.PausedInput, Guid.Empty);
         await Until(() => Status("Đang chờ cửa sổ cho phép thao tác"));
+        var waitingLabel = Children(viewer).OfType<Label>().Single(label => label.Text == "Đang chờ cửa sổ cho phép thao tác.");
+        Assert.Contains("nhả chuột/phím", waitingLabel.AccessibleDescription);
         Assert.Same(previous, picture.Image);
+        // A normal desktop popup can change the frame while remote input is blocked.
+        var popup = new byte[16]; popup[2] = 255;
+        await viewer.RenderAsync(new RemoteScreenFrame(2, 2, popup), CancellationToken.None);
+        Assert.Equal(Color.Red.ToArgb(), ((Bitmap)picture.Image!).GetPixel(0, 0).ToArgb());
         Assert.False(picture.DesktopKey!(30, false));
         Assert.Equal(RemotePilotOperation.None, input.Take().Operation);
 

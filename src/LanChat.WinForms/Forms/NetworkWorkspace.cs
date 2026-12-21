@@ -21,11 +21,14 @@ internal sealed partial class NetworkWorkspace : DpiForm
     private readonly Button _manageNetworksButton;
     private readonly Label _feedback = Theme.Label("");
     private readonly NotifyIcon _tray = new() { Icon = AppIcon.Value, Text = "LanChat", Visible = true };
+    private readonly ToolStripMenuItem _trayDesktopStop = new("Dừng điều khiển", UiIcons.ForMenu(UiIcon.Stop));
     private readonly List<Button> _actions = [];
     private readonly List<Button> _networkActions = [];
     private bool _busy, _exiting, _closed, _exitRequested;
     private bool _hiddenToTray;
-    internal bool TraySessionVisibleIndicatorAllowed => _hiddenToTray && !_exiting && !_closed && !_exitRequested;
+    internal bool TraySessionVisibleIndicatorAllowed => _hiddenToTray && OffersTrayDesktopStop;
+    private bool OffersTrayDesktopStop => !_exiting && !_closed && !_exitRequested && _tray.Visible &&
+        _tray.ContextMenuStrip is { IsDisposed: false, Enabled: true } menu && menu.Items.Contains(_trayDesktopStop) && _trayDesktopStop.Enabled && !_trayDesktopStop.IsDisposed;
     private bool _restartAsAdministrator;
     internal bool RestartAsAdministrator { get; private set; }
 
@@ -93,6 +96,16 @@ internal sealed partial class NetworkWorkspace : DpiForm
         trayMenu.Items.Add("Mở LanChat", UiIcons.ForMenu(UiIcon.Open), (_, _) => RestoreWindow());
         trayMenu.Items.Add("Thoát LanChat", UiIcons.ForMenu(UiIcon.Exit), (_, _) => { _exitRequested = true; Close(); });
         trayMenu.Items.Insert(1, new ToolStripMenuItem("Hướng dẫn bắt đầu…", UiIcons.ForMenu(UiIcon.Book), async (_, _) => await RunAsync(ShowGettingStartedAsync)));
+        Action? stopFromMenu = null;
+        _trayDesktopStop.Click += (_, _) => stopFromMenu?.Invoke();
+        trayMenu.Items.Insert(1, _trayDesktopStop);
+        trayMenu.Opening += (_, _) =>
+        {
+            stopFromMenu = OffersTrayDesktopStop
+                ? _running.Values.Select(item => item.View.CaptureDesktopOwnerStop()).FirstOrDefault(stop => stop is not null)
+                : null;
+            _trayDesktopStop.Visible = stopFromMenu is not null;
+        };
         _tray.ContextMenuStrip = trayMenu;
         _tray.DoubleClick += (_, _) => RestoreWindow();
         _tray.BalloonTipClicked += async (_, _) =>
@@ -213,7 +226,8 @@ internal sealed partial class NetworkWorkspace : DpiForm
             tab.Tag = entry.Id;
             view.EmbedInWorkspace((conversationId, messageId, title, body) => ShowNotification(entry.Id, conversationId, messageId, title, body),
                 () => Visible && WindowState != FormWindowState.Minimized && _tabs.SelectedTab == tab,
-                () => TraySessionVisibleIndicatorAllowed && _tabs.SelectedTab == tab && _running.ContainsKey(entry.Id));
+                () => OffersTrayDesktopStop &&
+                    _running.TryGetValue(entry.Id, out var item) && ReferenceEquals(item.View, view));
             view.ApplyPreferences(_catalog.UiPreferences);
             view.ManageNetworksRequested += async () => await RunAsync(ManageAsync);
             view.ActivateNetworkRequested += () =>
@@ -360,10 +374,11 @@ internal sealed partial class NetworkWorkspace : DpiForm
             }
             if (!IsDisposed)
             {
-                var reason = _running.Values.Select(x => x.Network.Services.GetRequiredService<NetworkHealth>().DiscoveryIssue)
-                    .FirstOrDefault(x => x is not null);
+                var health = _running.Values.Select(x => x.Network.Services.GetRequiredService<NetworkHealth>()).ToArray();
+                var compatibility = health.Select(x => x.ProtocolCompatibilityNotice).FirstOrDefault(x => x is not null);
+                var reason = count == 0 ? compatibility ?? health.Select(x => x.DiscoveryIssue).FirstOrDefault(x => x is not null) : null;
                 _feedback.Text = count == 0 ? reason ?? "Chưa tìm thấy máy. Kiểm tra ID mạng và tường lửa trên cả hai máy."
-                    : $"Tìm thấy {count} máy trên {scanners.Length} mạng.";
+                    : $"Tìm thấy {count} máy trên {scanners.Length} mạng." + (compatibility is null ? "" : " " + compatibility);
             }
         }
         catch (OperationCanceledException) { if (!IsDisposed) _feedback.Text = "Đã dừng quét."; }

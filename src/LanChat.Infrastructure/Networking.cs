@@ -364,14 +364,22 @@ public sealed class NetworkHealth
     public string? Error { get; set; }
     private long _signatureRejected;
     private long _versionRejected;
+
+    // Different app releases on the same protocol are compatible. Show this
+    // advisory only after the existing authenticated version check fails.
+    public string? ProtocolCompatibilityNotice => HasRecentRejection(ref _versionRejected)
+        ? $"Có máy dùng giao thức khác v{NodeInfoDto.CurrentProtocol}. Hãy cập nhật máy chạy bản LanChat cũ hơn."
+        : null;
+
+    private static bool HasRecentRejection(ref long rejected) =>
+        Interlocked.Read(ref rejected) >= DateTime.UtcNow.AddSeconds(-30).Ticks;
+
     public string? DiscoveryIssue
     {
         get
         {
-            var cutoff = DateTime.UtcNow.AddSeconds(-30).Ticks;
-            if (Interlocked.Read(ref _versionRejected) >= cutoff)
-                return "Hai máy dùng giao thức LanChat khác nhau. Hãy cập nhật cùng bản cài.";
-            if (Interlocked.Read(ref _signatureRejected) >= cutoff)
+            if (ProtocolCompatibilityNotice is { } notice) return notice;
+            if (HasRecentRejection(ref _signatureRejected))
                 return "Có máy cùng ID mạng nhưng chữ ký khác. Hãy kiểm tra mã mạng trên hai máy.";
             return null;
         }

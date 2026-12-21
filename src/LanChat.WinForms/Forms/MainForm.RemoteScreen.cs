@@ -13,70 +13,145 @@ public sealed partial class MainForm
     private IRemoteScreenService? _remoteScreen;
     private IDisposable? _remoteScreenListener;
     private RemoteScreenWindow? _remoteScreenWindow;
+    private RemoteInputViewer? _trackedDesktopViewer;
+    private string? _desktopShareNotice;
+    private bool _desktopShareCanResume;
+    private Func<bool>? _hasStandaloneTrayDesktopStop;
 
     private void ConfigureRemoteScreen()
     {
         _remoteScreen = _services.GetService<IRemoteScreenService>();
         if (_remoteScreen is null) return;
         _chat.RemoteActionsRequested += ShowRemoteActions;
+        _chat.DesktopShare.StopRequested += () => CaptureDesktopOwnerStop()?.Invoke();
+        _chat.DesktopShare.ResumeRequested += () =>
+        {
+            if (_chat.DesktopShare.HasVisibleStop && _remoteScreenWindow is RemoteScreenPrompt { IsDesktop: true } prompt)
+                prompt.RequestLocalDesktopResume();
+        };
+        // Standalone MainForm uses this tray icon; the multi-network workspace supplies its own menu.
+        var trayMenu = new ThemeMenuStrip();
+        Action? stopFromMenu = null;
+        var trayStop = trayMenu.Items.Add("Dừng điều khiển", UiIcons.ForMenu(UiIcon.Stop), (_, _) => stopFromMenu?.Invoke());
+        trayMenu.Opening += (_, e) =>
+        {
+            stopFromMenu = CaptureDesktopOwnerStop();
+            e.Cancel = stopFromMenu is null;
+        };
+        _notification.ContextMenuStrip = trayMenu;
+        _hasStandaloneTrayDesktopStop = () => _notification.Visible && !trayMenu.IsDisposed && trayMenu.Enabled &&
+            ReferenceEquals(_notification.ContextMenuStrip, trayMenu) && trayMenu.Items.Contains(trayStop) && trayStop.Enabled && !trayStop.IsDisposed;
+        Disposed += (_, _) => trayMenu.Dispose();
         ConfigureDesktopWorkflow();
         _remoteScreenListener = _remoteScreen.Listen(ConfirmRemoteScreenAsync, MayPresentRemoteOffer);
         Disposed += (_, _) => { CloseRemoteActions(); _remoteScreenListener?.Dispose(); _remoteScreenListener = null; _remoteScreenWindow?.CloseOnUi(); };
         VisibleChanged += (_, _) =>
         {
-            if (Visible) return;
+            if (Visible) { RefreshRemoteScreenCommand(); return; }
             CloseRemoteActions();
-            if (KeepActiveDesktopShareInTray()) return;
+            UpdateDesktopShareSurface();
+            if (KeepEstablishedDesktopSession()) return;
             ClearDesktopArm(true);
             _remoteScreenWindow?.StopOnUi();
         };
     }
 
+    internal Action? CaptureDesktopOwnerStop()
+    {
+        if (_desktopArm?.Taken != true || _remoteScreenWindow is not RemoteScreenPrompt { IsDesktop: true } prompt ||
+            prompt.End.IsCancellationRequested) return null;
+        return BindDesktopStop<RemoteScreenWindow>(prompt, () => _remoteScreenWindow,
+            window => !window.End.IsCancellationRequested, window => window.StopOnUi());
+    }
+
+    // A tray menu opened for an older share must not operate on a later one.
+    internal static Action BindDesktopStop<T>(T session, Func<T?> current, Func<T, bool> running, Action<T> stop) where T : class =>
+        () => { if (ReferenceEquals(current(), session) && running(session)) stop(session); };
+
+    private bool CanShowDesktopChatStop() => !IsDisposed && !Disposing && Visible &&
+        WindowState != FormWindowState.Minimized && (_isSelectedNetwork?.Invoke() ?? true) &&
+        _screenConversation.HasValue && _screenConversation == _activeConversation;
+
+    private bool HasDesktopTrayStop() =>
+        (_hasWorkspaceTrayDesktopStop ?? _hasStandaloneTrayDesktopStop)?.Invoke() == true;
+
+    private bool DesktopShareHasLostLocalStop() => MissingDesktopOwnerStop(
+        _remoteScreenWindow is RemoteScreenPrompt { IsDesktop: true },
+        CanShowDesktopChatStop() && _chat.DesktopShare.HasVisibleStop, HasDesktopTrayStop());
+
+    private void UpdateDesktopShareSurface() => _chat.DesktopShare.Present(
+        _remoteScreenWindow is RemoteScreenPrompt { IsDesktop: true } && CanShowDesktopChatStop() ? _desktopShareNotice : null,
+        _desktopShareCanResume);
+
+    internal static bool MissingDesktopOwnerStop(bool ownerShare, bool visibleChatStop, bool availableTrayStop) =>
+        ownerShare && !visibleChatStop && !availableTrayStop;
+
     private ConversationSummary? ActivePrivateChat() =>
         _remoteScreen is not null && _activeConversation is Guid conversation && (_isSelectedNetwork?.Invoke() ?? true)
             ? _summaries.FirstOrDefault(item => item.Id == conversation && item.Kind == ConversationKind.Direct) : null;
 
-    // Used exclusively to maintain an already authorized share; admission and all other UI
-    // operations continue to require the selected, visible workspace.
-    private bool KeepActiveDesktopShareInTray() => KeepDesktopShareOnTrayHide(
-        _isWorkspaceTraySessionSelected?.Invoke() == true,
-        _desktopArm?.Taken == true,
-        _remoteScreenWindow is RemoteScreenPrompt { HasActiveDesktopShare: true },
-        _desktopArm?.Conversation, _screenConversation, _activeConversation,
-        Volatile.Read(ref _desktopWindowsRevoked) != 0);
+    // Only an established, still attended session may leave its opening chat/tab.
+    // Admission and a waiting/consumed-but-not-established approval remain view-bound.
+    private bool KeepEstablishedDesktopSession()
+    {
+        var revoked = IsDisposed || Disposing || Volatile.Read(ref _desktopWindowsRevoked) != 0;
+        return _remoteScreenWindow switch
+        {
+            RemoteScreenPrompt prompt => KeepEstablishedDesktopOwner(_desktopArm?.Taken == true,
+                prompt.HasActiveDesktopShare, _desktopArm?.Conversation, _screenConversation, revoked, !DesktopShareHasLostLocalStop()),
+            RemoteScreenViewer { IsDesktop: true } viewer => KeepEstablishedDesktopViewer(_trackedDesktopViewer?.Accepted == true,
+                viewer.End.IsCancellationRequested || _trackedDesktopViewer?.Status == RemotePilotStatus.Ended, _screenConversation, revoked),
+            _ => false
+        };
+    }
 
-    internal static bool KeepDesktopShareOnTrayHide(bool traySelected, bool armTaken, bool activeShare,
-        Guid? armConversation, Guid? sharedConversation, Guid? currentConversation, bool revoked) =>
-        traySelected && armTaken && activeShare && !revoked && armConversation.HasValue &&
-        armConversation == sharedConversation && armConversation == currentConversation;
+    internal static bool KeepEstablishedDesktopOwner(bool armTaken, bool activeShare, Guid? armConversation,
+        Guid? sharedConversation, bool revoked, bool localStopAvailable) =>
+        armTaken && activeShare && !revoked && localStopAvailable && armConversation.HasValue && armConversation == sharedConversation;
 
-    private ConversationSummary? ActiveRemoteSessionChat() => ActivePrivateChat() ??
-        (KeepActiveDesktopShareInTray() && _activeConversation is Guid conversation
-            ? _summaries.FirstOrDefault(item => item.Id == conversation && item.Kind == ConversationKind.Direct) : null);
+    internal static bool KeepEstablishedDesktopViewer(bool accepted, bool ended, Guid? sharedConversation, bool revoked) =>
+        accepted && !ended && !revoked && sharedConversation.HasValue;
 
     private void RefreshRemoteScreenCommand()
     {
         var peer = ActivePrivateChat();
-        var sessionPeer = peer ?? ActiveRemoteSessionChat();
-        var online = sessionPeer?.Presence == PresenceStatus.Online;
+        UpdateDesktopShareSurface();
+        var keepSession = KeepEstablishedDesktopSession();
         _chat.SetRemoteAvailable(peer is not null);
-        // Presence can legitimately be stale during a brief transport outage. A taken
-        // request is governed by its authenticated session and the selected conversation.
-        if (_desktopArm is { } arm && StopDesktopArmForPresence(arm, sessionPeer?.Id, online)) ClearDesktopArm(true);
-        if (_screenConversation is { } active && active != sessionPeer?.Id) _remoteScreenWindow?.StopOnUi();
+        if (_desktopArm is { } arm && StopDesktopArmForPresence(arm, peer?.Id, peer?.Presence == PresenceStatus.Online, keepSession))
+            ClearDesktopArm(true);
+        if (StopTrackedScreenForContext(_screenConversation, peer?.Id, keepSession)) _remoteScreenWindow?.StopOnUi();
+        if (_desktopArm?.Conversation != peer?.Id) _chat.SetRemoteArmed(false, false);
         RefreshRemoteActionsState();
     }
 
-    internal static bool StopDesktopArmForPresence(DesktopArm arm, Guid? current, bool online) =>
-        arm.Conversation != current || (!arm.Taken && !online);
+    internal static bool StopDesktopArmForPresence(DesktopArm arm, Guid? current, bool online, bool keepEstablished = false) =>
+        !keepEstablished && (arm.Conversation != current || (!arm.Taken && !online));
+
+    internal static bool StopTrackedScreenForContext(Guid? trackedConversation, Guid? currentConversation, bool keepEstablished) =>
+        !keepEstablished && trackedConversation.HasValue && trackedConversation != currentConversation;
 
     private bool TryTakeScreenUi() => !IsDisposed && IsHandleCreated && Visible &&
         (_isSelectedNetwork?.Invoke() ?? true) && Interlocked.CompareExchange(ref _remoteScreenUiSlot, 1, 0) == 0;
 
-    private void TrackScreenWindow(RemoteScreenWindow window, Guid? conversation)
+    private void TrackScreenWindow(RemoteScreenWindow window, Guid? conversation, RemoteInputViewer? desktopViewer = null)
     {
         _screenConversation = conversation;
         _remoteScreenWindow = window;
+        _trackedDesktopViewer = desktopViewer;
+        if (window is RemoteScreenPrompt { IsDesktop: true } prompt)
+        {
+            _desktopShareNotice = "Đang xác thực thiết bị…";
+            _desktopShareCanResume = false;
+            UpdateDesktopShareSurface();
+            prompt.DesktopNoticeChanged += (notice, resume) =>
+            {
+                if (!ReferenceEquals(_remoteScreenWindow, prompt)) return;
+                _desktopShareNotice = notice;
+                _desktopShareCanResume = resume;
+                UpdateDesktopShareSurface();
+            };
+        }
         window.FormClosed += (_, _) => ReleaseScreenWindow(window);
         window.Disposed += (_, _) => ReleaseScreenWindow(window);
     }
@@ -86,7 +161,14 @@ public sealed partial class MainForm
         if (!ReferenceEquals(_remoteScreenWindow, window)) return;
         _remoteScreenWindow = null;
         _screenConversation = null;
-        if (window is RemoteScreenPrompt { IsDesktop: true }) ClearDesktopArm(false);
+        _trackedDesktopViewer = null;
+        if (window is RemoteScreenPrompt { IsDesktop: true })
+        {
+            _desktopShareNotice = null;
+            _desktopShareCanResume = false;
+            UpdateDesktopShareSurface();
+            ClearDesktopArm(false);
+        }
         Interlocked.Exchange(ref _remoteScreenUiSlot, 0);
     }
 
@@ -121,7 +203,8 @@ public sealed partial class MainForm
                     CloseRemoteActions();
                     if (arm is not null)
                     {
-                        if (!CanUseDesktopConsent(arm.Conversation)) { prompt.Dispose(); answer.TrySetResult(null); return; }
+                        if (!CanUseDesktopConsent(arm.Conversation) || !_chat.DesktopShare.HasVisibleStop)
+                        { prompt.Dispose(); answer.TrySetResult(null); return; }
                         prompt.StartAuthorizedDesktop(offer, token);
                     }
                     else prompt.Show(UiInteraction.Owner(this));
@@ -155,7 +238,7 @@ public sealed partial class MainForm
             var input = desktop ? new RemoteInputViewer(desktop: true) :
                 usePilot && _inputPilotEnabled ? new RemoteInputViewer() : null;
             viewer = new RemoteScreenViewer(peer.DisplayName, input);
-            TrackScreenWindow(viewer, conversation);
+            TrackScreenWindow(viewer, conversation, desktop ? input : null);
             ConfigureRemoteViewerChat(viewer, conversation);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(viewer.End, _lifetime.Token);
             CloseRemoteActions();

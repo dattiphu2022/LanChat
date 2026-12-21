@@ -7,7 +7,9 @@ namespace LanChat.WinForms.Forms;
 /// <summary>GDI captures one explicitly approved physical display into a reusable top-down RGBX DIB.</summary>
 internal sealed class GdiScreenSource : IRemoteScreenSource
 {
-    private const int SourceCopy = 0x00CC0020, ColorOnColor = 3;
+    private const int SourceCopy = 0x00CC0020, CaptureLayered = 0x40000000, ColorOnColor = 3;
+    // Include ordinary layered windows on the consented display. Desktop/indicator checks still gate each capture.
+    internal const int CaptureRasterOperation = SourceCopy | CaptureLayered;
     private readonly Rectangle _source;
     private readonly string _device;
     private readonly int _width, _height;
@@ -61,8 +63,8 @@ internal sealed class GdiScreenSource : IRemoteScreenSource
         try
         {
             var copied = _width == _source.Width && _height == _source.Height
-                ? BitBlt(_memory, 0, 0, _width, _height, desktop, _source.X, _source.Y, SourceCopy)
-                : StretchBlt(_memory, 0, 0, _width, _height, desktop, _source.X, _source.Y, _source.Width, _source.Height, SourceCopy);
+                ? BitBlt(_memory, 0, 0, _width, _height, desktop, _source.X, _source.Y, CaptureRasterOperation)
+                : StretchBlt(_memory, 0, 0, _width, _height, desktop, _source.X, _source.Y, _source.Width, _source.Height, CaptureRasterOperation);
             if (!copied || !GdiFlush()) ThrowGdi();
         }
         finally { ReleaseDC(IntPtr.Zero, desktop); }

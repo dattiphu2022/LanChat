@@ -114,13 +114,21 @@ internal sealed partial class RemoteScreenViewer
         {
             RemotePilotStatus.Granted when _input is null || !ReadyForDesktopInput(_input) => "Đang nhận ảnh màn hình mới…",
             RemotePilotStatus.Granted => "Đang điều khiển · bấm vào màn hình để dùng chuột/phím.",
-            RemotePilotStatus.PausedInput => "Đang chờ cửa sổ cho phép thao tác. Nếu kéo dài, nhờ người chia sẻ xử lý tại chỗ.",
+            RemotePilotStatus.PausedInput => "Đang chờ cửa sổ cho phép thao tác.",
             RemotePilotStatus.PausedDesktop => "Tạm dừng hình ảnh và thao tác: màn hình chưa sẵn sàng.",
             RemotePilotStatus.AwaitingLocalResume => "Đang chờ người chia sẻ bấm Tiếp tục.",
             RemotePilotStatus.Reconnecting => "Đang kết nối lại… Chưa gửi chuột/phím.",
             RemotePilotStatus.Ended => "Phiên điều khiển đang kết thúc…",
             _ => "Đang chờ người bên kia cho phép điều khiển…"
         };
+        var help = state.Status == RemotePilotStatus.PausedInput
+            ? "Cửa sổ thông thường tự tiếp tục khi ổn định. Nếu kéo dài, nhờ người chia sẻ nhả chuột/phím, trở về màn hình đã chọn và xử lý yêu cầu xác nhận nếu có."
+            : string.Empty;
+        if (_state.AccessibleDescription != help)
+        {
+            _state.AccessibleDescription = help;
+            _desktopStateTip.SetToolTip(_state, help);
+        }
     }
 
     private static int ButtonCode(MouseButtons button) => button switch

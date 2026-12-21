@@ -19,6 +19,12 @@ namespace LanChat.Tests;
 public sealed partial class RemoteScreenTests(ITestOutputHelper output)
 {
     [Fact]
+    public void OrdinaryDisplayCaptureIncludesLayeredWindowsForBothCopyPaths()
+    {
+        Assert.Equal(0x00CC0020 | 0x40000000, GdiScreenSource.CaptureRasterOperation);
+    }
+
+    [Fact]
     public void Native1080pIsPreservedAndOtherSizesNeverUpscaleOrExceedBounds()
     {
         Assert.Equal((1920, 1080), GdiScreenSource.Fit(new Rectangle(0, 0, 1920, 1080)));

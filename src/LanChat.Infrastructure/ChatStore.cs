@@ -6,7 +6,14 @@ namespace LanChat.Infrastructure;
 public sealed partial class ChatStore(ChatDatabase database, NodeOptions options, NodeRuntimeState runtime, FaultInjection faults) : IChatStore, IDistributedStore, IDisposable
 {
     private readonly SemaphoreSlim _write = new(1, 1);
-    private long _revision;
+    private long _revision, _outboxRevision;
+    internal long OutboxRevision => Interlocked.Read(ref _outboxRevision);
+    // Listeners only enqueue bounded hints; no network or disk work on the writer.
+    internal event Action<Guid, Guid[]>? InteractiveEventCommitted;
+    internal event Action<bool>? OutboxScheduleChanged;
+    internal event Action? PeerDirectoryChanged;
+    // Notification only: subscribers queue a refresh and use Revision to read the committed view.
+    public event Action? ContentCommitted;
     private long _presenceRevision;
     private long _controlLogRevision;
     internal long ControlLogRevision => Interlocked.Read(ref _controlLogRevision);
@@ -15,8 +22,20 @@ public sealed partial class ChatStore(ChatDatabase database, NodeOptions options
     internal async Task<T> WriteAsync<T>(Func<ChatDbContext, Task<T>> action, CancellationToken ct)
     {
         await _write.WaitAsync(ct).ConfigureAwait(false);
-        try { return await WriteLockedAsync(action, ct).ConfigureAwait(false); }
+        T result;
+        bool contentChanged;
+        try
+        {
+            var before = Revision;
+            result = await WriteLockedAsync(action, ct).ConfigureAwait(false);
+            contentChanged = before != Revision;
+        }
         finally { _write.Release(); }
+        if (contentChanged && ContentCommitted is { } observers)
+            foreach (Action observer in observers.GetInvocationList())
+                try { observer(); }
+                catch (Exception) { /* A committed write must not be reported as failed by a view observer. */ }
+        return result;
     }
 
     private async Task<T> WriteLockedAsync<T>(Func<ChatDbContext, Task<T>> action, CancellationToken ct)
@@ -26,9 +45,13 @@ public sealed partial class ChatStore(ChatDatabase database, NodeOptions options
         var result = await action(db).ConfigureAwait(false);
         db.Commit();
         if (db.SharedFolderCleanupRequested) RequestSharedFolderCleanup();
+        if (db.OutboxChanged) Interlocked.Increment(ref _outboxRevision);
         if (db.ControlLogChanged) Interlocked.Increment(ref _controlLogRevision);
         if (db.ContentChanged) Interlocked.Increment(ref _revision);
-        if (db.PresenceChanged) Interlocked.Increment(ref _presenceRevision);
+        if (db.PresenceChanged) SignalPeerDirectoryChange();
+        if (db.InteractiveEvents is not null)
+            foreach (var item in db.InteractiveEvents) InteractiveEventCommitted?.Invoke(item.EventId, item.Audience);
+        if (db.OutboxChanged) OutboxScheduleChanged?.Invoke(db.OutboxAdded);
         return result;
     }
 

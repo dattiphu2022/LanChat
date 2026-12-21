@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using LanChat.Application;
@@ -7,17 +6,20 @@ namespace LanChat.Infrastructure;
 
 public sealed partial class PeerFileTransferService
 {
-    private sealed record LocationRecord(string Path, bool UserSelected, string Hash, string? PendingDestination = null);
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _localGates = new();
+    private sealed record LocationRecord(string Path, bool UserSelected, string Hash, string? PendingDestination = null,
+        Guid? FolderRestoreId = null);
+    private readonly KeyedGates<Guid> _localGates = new();
+    internal int ActiveLocalAttachmentGates => _localGates.Count;
     internal Func<CancellationToken, Task>? PreparationCheckpoint { get; set; }
     internal bool ForceLocalCopy { get; set; }
     internal Action<string>? LocalSaveCheckpoint { get; set; }
+    internal Action? BeforeRestoredFolderPublish { get; set; }
 
-    private SemaphoreSlim LocalGate(AttachmentDto file)
+    private Task<IDisposable> EnterLocalGateAsync(AttachmentDto file, CancellationToken ct)
     {
         if (file.Id == Guid.Empty) throw new ArgumentException("Định danh tệp không hợp lệ.");
         _ = BlobPath(file.Sha256);
-        return _localGates.GetOrAdd(file.Id, _ => new SemaphoreSlim(1, 1));
+        return _localGates.EnterAsync(file.Id, ct);
     }
     private string LocationPath(AttachmentDto file) => Path.Combine(options.DataDirectory, "Attachments", "Locations", file.Id.ToString("N") + ".json");
     private static bool Exists(AttachmentDto file, string path) => file.MimeType == FolderAttachment.MimeType ? Directory.Exists(path) : File.Exists(path);
@@ -37,13 +39,16 @@ public sealed partial class PeerFileTransferService
         }
         catch (JsonException ex) { throw new IOException("Không đọc được vị trí tệp đã lưu. Vui lòng kiểm tra thư mục dữ liệu LanChat.", ex); }
     }
-    private async Task WriteLocationAsync(AttachmentDto file, LocationRecord record, CancellationToken ct)
+    private Task WriteLocationAsync(AttachmentDto file, LocationRecord record, CancellationToken ct) =>
+        WriteLocalJsonAsync(LocationPath(file), record, ct);
+
+    private static async Task WriteLocalJsonAsync<T>(string target, T value, CancellationToken ct)
     {
-        var target = LocationPath(file); Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var temporary = target + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            await FrameworkIO.WriteTextAsync(temporary, JsonSerializer.Serialize(record), ct).ConfigureAwait(false);
+            await FrameworkIO.WriteTextAsync(temporary, JsonSerializer.Serialize(value), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested(); FrameworkIO.PublishFile(temporary, target);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -86,19 +91,21 @@ public sealed partial class PeerFileTransferService
     private async Task<string> PrepareExclusiveAsync(AttachmentDto file, IProgress<FileProgress>? progress, CancellationToken ct)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var gate = LocalGate(file);
         progress?.Report(new(0, file.FileSize, AttachmentPhase.Waiting));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        using var gate = await EnterLocalGateAsync(file, ct).ConfigureAwait(false);
         try
         {
             if (PreparationCheckpoint is { } checkpoint) await checkpoint(ct).ConfigureAwait(false);
             return await PrepareLocalCoreAsync(file, progress, ct).ConfigureAwait(false);
         }
-        finally { gate.Release(); logger.LogDebug("Attachment {Attachment} preparation ended after {Milliseconds} ms", file.Id, started.ElapsedMilliseconds); }
+        finally { logger.LogDebug("Attachment {Attachment} preparation ended after {Milliseconds} ms", file.Id, started.ElapsedMilliseconds); }
     }
     private async Task<string> PrepareLocalCoreAsync(AttachmentDto file, IProgress<FileProgress>? progress, CancellationToken ct)
     {
         var record = await RecoverLocationAsync(file, ct).ConfigureAwait(false);
+        if (file.MimeType == FolderAttachment.MimeType && (record?.UserSelected != true || !Exists(file, record.Path)) &&
+            await RecoverInterruptedFolderRestoreAsync(file, record, ct).ConfigureAwait(false) is { } recovered)
+            return recovered;
         if (record is not null)
         {
             if (Exists(file, record.Path)) return record.Path;
@@ -110,28 +117,27 @@ public sealed partial class PeerFileTransferService
 
     public async Task RelinkLocalAsync(AttachmentDto file, string path, CancellationToken ct = default)
     {
-        var gate = LocalGate(file); await gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            path = Path.GetFullPath(path); ValidateUserDestination(path, OpenPath(file), file);
-            if (!Exists(file, path)) throw new IOException("Không tìm thấy tệp hoặc thư mục đã chọn.");
-            await WriteLocationAsync(file, new(path, !SamePath(path, OpenPath(file)), file.Sha256), ct).ConfigureAwait(false);
-        }
-        finally { gate.Release(); }
+        using var gate = await EnterLocalGateAsync(file, ct).ConfigureAwait(false);
+        path = Path.GetFullPath(path); ValidateUserDestination(path, OpenPath(file), file);
+        if (!Exists(file, path)) throw new IOException("Không tìm thấy tệp hoặc thư mục đã chọn.");
+        await WriteLocationAsync(file, new(path, !SamePath(path, OpenPath(file)), file.Sha256), ct).ConfigureAwait(false);
     }
     public async Task<string> RestoreLocalAsync(AttachmentDto file, IProgress<FileProgress>? progress = null, CancellationToken ct = default)
     {
-        var gate = LocalGate(file); await gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        using var gate = await EnterLocalGateAsync(file, ct).ConfigureAwait(false);
+        var record = await RecoverLocationAsync(file, ct).ConfigureAwait(false);
+        if (record?.UserSelected == true && Exists(file, record.Path))
+            throw new IOException("Bản đã lưu vẫn còn. Hãy mở bản đó để giữ các chỉnh sửa.");
+        // After publication finish recording its true location even if the caller
+        // canceled. For a folder the previous edited tree is kept until this succeeds.
+        if (file.MimeType == FolderAttachment.MimeType)
         {
-            var record = await RecoverLocationAsync(file, ct).ConfigureAwait(false);
-            if (record?.UserSelected == true && Exists(file, record.Path))
-                throw new IOException("Bản đã lưu vẫn còn. Hãy mở bản đó để giữ các chỉnh sửa.");
-            var path = await PrepareManagedAsync(file, progress, ct, force: true).ConfigureAwait(false);
-            await WriteLocationAsync(file, new(path, false, file.Sha256), ct).ConfigureAwait(false);
-            return path;
+            await RecoverInterruptedFolderRestoreAsync(file, record, ct).ConfigureAwait(false);
+            return await PrepareFolderAsync(file, progress, ct, force: true).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        var path = await PrepareManagedAsync(file, progress, ct, force: true).ConfigureAwait(false);
+        await WriteLocationAsync(file, new(path, false, file.Sha256), CancellationToken.None).ConfigureAwait(false);
+        return path;
     }
 
     public async Task<string> SaveLocalAsync(AttachmentDto file, string destination, bool overwrite = false,
@@ -140,7 +146,7 @@ public sealed partial class PeerFileTransferService
         // Join any background preparation before acquiring the writer gate for the save.
         await PrepareOpenAsync(file, progress, ct).ConfigureAwait(false);
         progress?.Report(new(0, file.FileSize, AttachmentPhase.Saving));
-        var gate = LocalGate(file); await gate.WaitAsync(ct).ConfigureAwait(false);
+        using var gate = await EnterLocalGateAsync(file, ct).ConfigureAwait(false);
         try
         {
             var source = await PrepareLocalCoreAsync(file, progress, ct).ConfigureAwait(false);
@@ -207,7 +213,6 @@ public sealed partial class PeerFileTransferService
         }
         catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33)
         { throw new IOException("Tệp đang được ứng dụng khác sử dụng. Hãy đóng tệp rồi thử lại.", ex); }
-        finally { gate.Release(); }
     }
     private void ValidateUserDestination(string destination, string source, AttachmentDto file)
     {

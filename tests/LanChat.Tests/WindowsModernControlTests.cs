@@ -67,11 +67,11 @@ public sealed partial class WindowsUiTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [CaptureEvidenceFact("LANCHAT_UI_CAPTURE_DIR")]
+    [Trait("Mode", "DesktopEvidence")]
     public async Task CaptureModernGuideWorkspaceAndDialogs()
     {
-        var output = Environment.GetEnvironmentVariable("LANCHAT_UI_CAPTURE_DIR");
-        if (string.IsNullOrEmpty(output)) return;
+        var output = Environment.GetEnvironmentVariable("LANCHAT_UI_CAPTURE_DIR")!;
         Directory.CreateDirectory(output);
         var cluster = Guid.NewGuid();
         var secret = FrameworkIO.RandomBytes(32);
@@ -100,7 +100,7 @@ public sealed partial class WindowsUiTests
             {
                 using var image = new Bitmap(control.Width, control.Height);
                 control.DrawToBitmap(image, new Rectangle(Point.Empty, control.Size));
-                image.Save(Path.Combine(output!, file));
+                image.Save(Path.Combine(output, file));
             }
             try
             {

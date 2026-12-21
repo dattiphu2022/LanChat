@@ -67,7 +67,10 @@ public sealed class ChatDbContext : IDisposable
     private readonly CancellationToken _ct;
     private SqliteTransaction? _transaction;
     private readonly Dictionary<(Type Type, Guid Id), (object Row, object?[] Values)> _tracked = new();
+    internal bool OutboxChanged { get; private set; }
     internal bool ContentChanged { get; private set; }
+    internal List<(Guid EventId, Guid[] Audience)>? InteractiveEvents { get; set; }
+    internal bool OutboxAdded { get; private set; }
     internal bool SharedFolderCleanupRequested { get; set; }
     internal bool PresenceChanged { get; private set; }
     internal bool ControlLogChanged { get; private set; }
@@ -156,7 +159,8 @@ public sealed class ChatDbContext : IDisposable
     {
         var values = Table<T>.Properties.Select(p => p.GetValue(row)).ToArray();
         Execute($"INSERT INTO {Table<T>.Name} ({Table<T>.Columns}) VALUES ({Parameters(values.Length)})", values);
-        if (typeof(T) == typeof(ControlLogEntry)) ControlLogChanged = true;
+        if (typeof(T) == typeof(OutboxItem)) OutboxChanged = OutboxAdded = true;
+        else if (typeof(T) == typeof(ControlLogEntry)) ControlLogChanged = true;
         else if (typeof(T) != typeof(ClusterState) && typeof(T) != typeof(PeerNode)) ContentChanged = true;
         if (_transaction is not null) _tracked.Add((typeof(T), (Guid)Table<T>.Id.GetValue(row)!), (row, values));
     }
@@ -167,7 +171,8 @@ public sealed class ChatDbContext : IDisposable
         var count = Execute($"DELETE FROM {Table<T>.Name} WHERE {where}", args);
         if (count != 0)
         {
-            if (typeof(T) == typeof(ControlLogEntry)) ControlLogChanged = true;
+            if (typeof(T) == typeof(OutboxItem)) OutboxChanged = true;
+            else if (typeof(T) == typeof(ControlLogEntry)) ControlLogChanged = true;
             else ContentChanged = true;
         }
         foreach (var row in removed) _tracked.Remove((typeof(T), (Guid)Table<T>.Id.GetValue(row)!));
@@ -192,8 +197,9 @@ public sealed class ChatDbContext : IDisposable
                 previous[j] = value;
             }
             if (columns.Count == 0) continue;
+            if (entry.Key.Type == typeof(OutboxItem)) OutboxChanged = true;
             if (entry.Key.Type == typeof(ControlLogEntry)) ControlLogChanged = true;
-            if (entry.Key.Type != typeof(ClusterState) && (entry.Key.Type != typeof(PeerNode) ||
+            if (entry.Key.Type != typeof(OutboxItem) && entry.Key.Type != typeof(ClusterState) && (entry.Key.Type != typeof(PeerNode) ||
                 columns.Any(c => c.StartsWith("\"IPAddress\"", StringComparison.Ordinal) || c.StartsWith("\"ServicePort\"", StringComparison.Ordinal))))
                 ContentChanged = true;
             var idParameter = "$" + values.Count;

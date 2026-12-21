@@ -1,6 +1,7 @@
 using LanChat.Application;
 using LanChat.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace LanChat.Tests;
@@ -113,11 +114,22 @@ public sealed class LocalAttachmentTests
     {
         await using var node = new TestNode(Guid.NewGuid(), FrameworkIO.RandomBytes(32), "A"); await node.InitializeAsync();
         var service = Files(node); service.ForceLocalCopy = true; var source = Path.Combine(node.Options.DataDirectory, "large.bin");
-        await FrameworkIO.WriteBytesAsync(source, FrameworkIO.RandomBytes(2 * 1024 * 1024)); var file = await service.ImportLocalAsync(source);
+        var original = FrameworkIO.RandomBytes(2 * 1024 * 1024);
+        await FrameworkIO.WriteBytesAsync(source, original); var file = await service.ImportLocalAsync(source);
         var working = await service.PrepareOpenAsync(file); var target = Path.Combine(Destination(), "old.bin"); await FrameworkIO.WriteTextAsync(target, "old");
         using var cancel = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SaveLocalAsync(file, target, true, new ImmediateProgress<FileProgress>(_ => cancel.Cancel()), cancel.Token));
-        Assert.Equal("old", await FrameworkIO.ReadTextAsync(target)); Assert.Equal(working, await service.PrepareOpenAsync(file));
+        long copied = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SaveLocalAsync(file, target, true,
+            new ImmediateProgress<FileProgress>(p =>
+            {
+                // Wait until bytes reached the staged destination; canceling the initial 0-byte
+                // progress event would only test cancellation before copying began.
+                if (p.Phase == AttachmentPhase.Saving && p.Completed > 0) { copied = p.Completed; cancel.Cancel(); }
+            }), cancel.Token));
+        Assert.InRange(copied, 1, original.LongLength - 1);
+        Assert.Equal("old", await FrameworkIO.ReadTextAsync(target));
+        Assert.Equal(working, await service.PrepareOpenAsync(file));
+        Assert.Equal(original, File.ReadAllBytes(working));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(target)!));
     }
 
@@ -159,8 +171,17 @@ public sealed class LocalAttachmentTests
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
         service.LocalSaveCheckpoint = step => { if (step == "intent") { entered.Set(); if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException(); } };
         var save = Task.Run(() => service.SaveLocalAsync(file, target));
-        Assert.True(entered.Wait(TimeSpan.FromSeconds(5))); var open = service.PrepareOpenAsync(file); Assert.False(open.IsCompleted);
-        release.Set(); Assert.Equal(target, await save); Assert.Equal(target, await open); Assert.False(File.Exists(working));
+        Task<string>? open = null;
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            open = service.PrepareOpenAsync(file);
+            Assert.False(open.IsCompleted);
+        }
+        finally { release.Set(); }
+        Assert.Equal(target, await save);
+        Assert.Equal(target, await open!);
+        Assert.False(File.Exists(working));
     }
 
     [Fact]
@@ -199,9 +220,22 @@ public sealed class LocalAttachmentTests
         var service = Files(node); var file = await Import(node); var conversation = await node.Store.OpenDirectAsync((await other.Store.GetIdentityAsync()).UserId);
         await node.Host.Services.GetRequiredService<IDistributedStore>().SendToConversationAsync(conversation, "File", attachments: [file]);
         var working = await service.PrepareOpenAsync(file); var target = Path.Combine(Destination(), "saved.txt"); await service.SaveLocalAsync(file, target); File.Delete(target);
-        await node.Host.StartAsync(); await Task.Delay(1000); Assert.False(File.Exists(working));
-        await Assert.ThrowsAsync<LocalAttachmentMissingException>(() => service.PrepareOpenAsync(file));
-        Assert.Equal(target, (await service.GetLocalLocationAsync(file)).Path);
+        var marker = await Import(node, "available.txt", "observe completed background preparation");
+        await node.Host.Services.GetRequiredService<IDistributedStore>().SendToConversationAsync(conversation, "Marker", attachments: [marker]);
+        var worker = node.Host.Services.GetServices<IHostedService>().OfType<AttachmentDownloadBackgroundService>().Single();
+        await worker.StartAsync(CancellationToken.None); // File worker only; no TCP/UDP listeners.
+        try
+        {
+            await TestNode.WaitUntilAsync(async () => (await service.GetLocalLocationAsync(marker)).Exists);
+            Assert.False(File.Exists(working));
+            await Assert.ThrowsAsync<LocalAttachmentMissingException>(() => service.PrepareOpenAsync(file));
+            Assert.Equal(new LocalAttachmentLocation(target, true, false), await service.GetLocalLocationAsync(file));
+        }
+        finally
+        {
+            using var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await worker.StopAsync(stopping.Token);
+        }
     }
 
     [Theory]

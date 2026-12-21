@@ -4,8 +4,8 @@ namespace LanChat.Infrastructure;
 
 public sealed partial class PeerFileTransferService
 {
-    private readonly BlobGates _blobDownloads = new();
-    private static readonly BlobGates BlobPublications = new();
+    private readonly KeyedGates<string> _blobDownloads = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly KeyedGates<string> BlobPublications = new(StringComparer.OrdinalIgnoreCase);
 
     private async Task PublishSnapshotAsync(string temp, string target, string hash, CancellationToken ct)
     {
@@ -47,9 +47,11 @@ public sealed partial class PeerFileTransferService
 
     // Only in-flight keys are retained. A cancelled waiter cannot release a gate
     // it never acquired or remove an entry still used by another caller.
-    private sealed class BlobGates
+    private sealed class KeyedGates<TKey>(IEqualityComparer<TKey>? comparer = null) where TKey : notnull
     {
-        private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<TKey, Entry> _entries = new(comparer);
+
+        internal int Count { get { lock (_entries) return _entries.Count; } }
 
         private sealed class Entry
         {
@@ -57,27 +59,27 @@ public sealed partial class PeerFileTransferService
             internal int Users;
         }
 
-        internal async Task<IDisposable> EnterAsync(string path, CancellationToken ct)
+        internal async Task<IDisposable> EnterAsync(TKey key, CancellationToken ct)
         {
             Entry entry;
             lock (_entries)
             {
-                if (!_entries.TryGetValue(path, out entry!)) _entries.Add(path, entry = new());
+                if (!_entries.TryGetValue(key, out entry!)) _entries.Add(key, entry = new());
                 entry.Users++;
             }
             try { await entry.Gate.WaitAsync(ct).ConfigureAwait(false); }
-            catch { Leave(path, entry, acquired: false); throw; }
-            return new Lease(() => Leave(path, entry, acquired: true));
+            catch { Leave(key, entry, acquired: false); throw; }
+            return new Lease(() => Leave(key, entry, acquired: true));
         }
 
-        private void Leave(string path, Entry entry, bool acquired)
+        private void Leave(TKey key, Entry entry, bool acquired)
         {
             if (acquired) entry.Gate.Release();
             lock (_entries)
             {
                 if (--entry.Users != 0) return;
-                Debug.Assert(ReferenceEquals(_entries[path], entry));
-                _entries.Remove(path);
+                Debug.Assert(ReferenceEquals(_entries[key], entry));
+                _entries.Remove(key);
                 entry.Gate.Dispose();
             }
         }

@@ -38,11 +38,12 @@ internal sealed class RemoteDesktopOptions : DpiForm
             WrapContents = false, AutoScroll = true, Padding = new Padding(12) };
         Controls.Add(stack);
         var name = RemoteScreenWindow.Caption(peer);
-        var notice = Theme.Label(owner
+        var notice = Theme.Label((owner
             ? $"Chỉ cấp quyền cho {name} · thiết bị đã xác minh {verifiedPeer!.Node.ToString("N").Substring(0, 8)}. " +
-                "Bấm Cho phép để thiết bị này bắt đầu một phiên trong 2 phút tới trên màn hình bạn chọn, không hỏi lại. " +
-                "Chỉ cấp quyền khi bạn biết người bên kia."
-            : $"Gửi yêu cầu tới thiết bị đã xác minh của {name}. Chỉ bắt đầu sau khi người bên kia đồng ý.", 10);
+                "Bấm Cho phép để thiết bị này bắt đầu một phiên trong 2 phút tới trên màn hình bạn chọn, không hỏi lại."
+            : $"Gửi yêu cầu tới thiết bị đã xác minh của {name}. Chỉ bắt đầu sau khi người bên kia đồng ý.") +
+            " Thử nghiệm qua LAN với người bạn biết; không cấp quyền quản trị, không điều khiển màn hình khóa, UAC hoặc ứng dụng nâng quyền. " +
+            "Chưa nghiệm thu trên hai máy thật.", 10);
         notice.MaximumSize = new Size(420, 0); notice.AutoSize = true;
         stack.Controls.Add(notice);
         if (owner)
@@ -73,7 +74,7 @@ internal sealed class RemoteDesktopOptions : DpiForm
         }
         else stack.Controls.Add(Theme.Label("Mật khẩu bên kia đã cung cấp (để trống nếu không có)", 9));
         stack.Controls.Add(_password);
-        var help = Theme.Label(owner ? "Dùng nút nổi Dừng điều khiển hoặc Ctrl+Alt+Shift+F10 để dừng ngay. Mật khẩu đã lưu không tự bật quyền." :
+        var help = Theme.Label(owner ? "Dừng từ khung chat, menu biểu tượng LanChat ở khay hệ thống hoặc Ctrl+Alt+Shift+F10. Mật khẩu đã lưu không tự bật quyền." :
             "Mật khẩu không lưu trên máy này.", 9);
         help.MaximumSize = new Size(420, 0); help.AutoSize = true;
         stack.Controls.Add(help);

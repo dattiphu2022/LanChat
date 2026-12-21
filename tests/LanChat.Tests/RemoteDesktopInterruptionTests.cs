@@ -65,6 +65,30 @@ public sealed class RemoteDesktopInterruptionTests
     }
 
     [Fact]
+    public void OrdinaryWindowSwitchWithNullForegroundRecoversWithoutLocalApproval()
+    {
+        var gate = new DesktopResumeGate();
+        var policy = new DesktopPauseGuard(gate);
+        var first = new IntPtr(41);
+        var second = new IntPtr(42);
+        RemoteDesktopAccess Probe(IntPtr foreground, bool reachable) => policy.Evaluate(true, true, true, true,
+            foreground, reachable, _ => foreground, w => w == first || w == second);
+        Assert.Equal(RemoteDesktopAccess.Allowed, Probe(first, true));
+        // Windows can briefly report no foreground while moving between ordinary windows.
+        Assert.False(policy.AllowDispatch(Probe(IntPtr.Zero, false)));
+        Assert.Equal(RemoteDesktopAccess.InputBlocked, Probe(IntPtr.Zero, false));
+        Assert.Equal(RemoteDesktopAccess.InputBlocked, Probe(second, true));
+        Assert.False(gate.InputConfirmationRequired);
+        Assert.False(gate.Required);
+        Assert.Equal(RemoteDesktopAccess.Allowed, Probe(second, true));
+        Assert.True(policy.AllowDispatch(Probe(second, true)));
+        // Protected or lost-indicator cases remain separate from the normal transition.
+        Assert.Equal(RemoteDesktopAccess.Revoked, policy.Evaluate(true, true, true, false, second, true, _ => second));
+        Assert.Equal(RemoteDesktopAccess.ScreenBlocked, policy.Evaluate(true, true, false, true, second, true, _ => second));
+        Assert.Equal(RemoteDesktopAccess.AwaitingLocalResume, Probe(second, true));
+    }
+
+    [Fact]
     public void OrdinaryWindowReplacementDoesNotRequestManualApprovalButUnexplainedDenialDoes()
     {
         var gate = new DesktopResumeGate();

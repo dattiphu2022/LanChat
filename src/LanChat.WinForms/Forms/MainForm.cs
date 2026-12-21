@@ -43,7 +43,7 @@ public sealed partial class MainForm : DpiForm
     private DateTime _lastMemberStatusRead;
     private long _pendingCountRevision = -1;
     private int _pendingMessageCount, _onlineCount;
-    private (string Connection, int Online, int Pending, bool HasIssue)? _shownStatus;
+    private (string Connection, int Online, int Pending, bool HasIssue, string? CompatibilityNotice)? _shownStatus;
     private readonly ToolStripDropDownButton _connectionActions = new("Kết nối") { AccessibleName = "Hành động kết nối mạng hiện tại" };
     private readonly ToolStripMenuItem _scanMenu = new("Quét mạng hiện tại", UiIcons.ForMenu(UiIcon.Scan));
     private readonly ToolStripButton _scanDiagnostics = new("Xem chẩn đoán", UiIcons.ForMenu(UiIcon.Diagnostics))
@@ -51,6 +51,7 @@ public sealed partial class MainForm : DpiForm
     private string _scanResult = "";
     private event Action<bool, string, bool>? ScanChanged;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
+    private ChatRefreshSignal? _contentRefresh;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private CancellationTokenSource? _scanCancellation;
@@ -98,7 +99,7 @@ public sealed partial class MainForm : DpiForm
     private readonly NotifyIcon _notification = new() { Icon = AppIcon.Value, Text = "LanChat", Visible = true };
     private Action<Guid, Guid, string, string>? _showNotification;
     private Func<bool>? _isSelectedNetwork;
-    private Func<bool>? _isWorkspaceTraySessionSelected;
+    private Func<bool>? _hasWorkspaceTrayDesktopStop;
     private Guid? _notificationConversation;
     private Guid? _notificationMessage;
     private long? _incomingPosition;
@@ -271,6 +272,11 @@ public sealed partial class MainForm : DpiForm
         };
         Disposed += (_, _) =>
         {
+            if (_contentRefresh is { } signal)
+            {
+                signal.Stop();
+                if (_store is ChatStore chat) chat.ContentCommitted -= signal.Request;
+            }
             _timer.Stop(); _timer.Dispose(); _lifetime.Cancel(); _scanCancellation?.Cancel();
             _historyRead?.Cancel(); _historyRead?.Dispose(); _historyRead = null;
             CancelPanelSearch();
@@ -309,13 +315,13 @@ public sealed partial class MainForm : DpiForm
         LayoutWorkspace(); LayoutPanel();
     }
     internal void EmbedInWorkspace(Action<Guid, Guid, string, string> notify, Func<bool> isSelectedNetwork,
-        Func<bool>? isWorkspaceTraySessionSelected = null)
+        Func<bool>? hasWorkspaceTrayDesktopStop = null)
     {
         TopLevel = false; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; MinimumSize = Size.Empty;
         _notification.Visible = false;
         _showNotification = notify;
         _isSelectedNetwork = isSelectedNetwork;
-        _isWorkspaceTraySessionSelected = isWorkspaceTraySessionSelected;
+        _hasWorkspaceTrayDesktopStop = hasWorkspaceTrayDesktopStop;
         _scanNav.Visible = false; _scanNav.MinimumSize = Size.Empty;
     }
 
@@ -325,7 +331,20 @@ public sealed partial class MainForm : DpiForm
         _incomingPosition = (await Task.Run(() => _store.GetIncomingMessagesAsync(null, ct), ct)).Position;
         await UpdateProfileAsync();
         await RefreshAsync();
-        if (!IsDisposed) _timer.Start();
+        if (IsDisposed) return;
+        if (_contentRefresh is null && _store is ChatStore chat &&
+            SynchronizationContext.Current is WindowsFormsSynchronizationContext dispatcher)
+        {
+            // Use the UI thread's dispatcher rather than the window's handle (which can be recreated).
+            var signal = new ChatRefreshSignal(
+                action => dispatcher.Post(static callback => ((Action)callback!).Invoke(), action),
+                () => !_ticking && _refresh.CurrentCount > 0,
+                () => { if (!Disposing && !IsDisposed && _revision != _store.Revision) _ = TickAsync(); });
+            _contentRefresh = signal;
+            chat.ContentCommitted += signal.Request;
+            if (_revision != _store.Revision) signal.Request();
+        }
+        _timer.Start();
     });
 
     internal Task OpenNotificationAsync(Guid id, Guid? messageId = null) => RunUiAsync(async () =>
@@ -425,7 +444,11 @@ public sealed partial class MainForm : DpiForm
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception) { _shownStatus = null; if (!IsDisposed) { _status.Text = "! Chưa kiểm tra được kết nối"; _status.ToolTipText = "Chọn Kết nối → Kiểm tra mạng để xem thêm."; } }
-        finally { _ticking = false; }
+        finally
+        {
+            _ticking = false;
+            _contentRefresh?.PostIfPending();
+        }
     }
 
     public async Task RefreshAsync()
@@ -517,7 +540,11 @@ public sealed partial class MainForm : DpiForm
             _revision = revision; _presenceRevision = presenceRevision;
             await UpdateStatusAsync();
         }
-        finally { _refresh.Release(); }
+        finally
+        {
+            _refresh.Release();
+            if (!_ticking) _contentRefresh?.PostIfPending();
+        }
     }
 
     private Task<(Message[] Messages, MessageDetails[] Details, bool More)> ReadHistoryAsync(
@@ -649,19 +676,22 @@ public sealed partial class MainForm : DpiForm
         }
 
         var issue = _health.Error ?? (_onlineCount == 0 ? _health.DiscoveryIssue : null);
+        var compatibility = _health.ProtocolCompatibilityNotice;
         var scanning = _scanCancellation is not null;
         var connection = issue is not null ? "! Có lỗi kết nối" : scanning ? "◷ Đang tìm kết nối" : _onlineCount > 0 ? "● Đã kết nối" :
             _wasConnected ? "○ Kết nối bị gián đoạn" : "○ Chưa kết nối";
         _wasConnected |= _onlineCount > 0;
-        var shown = (connection, _onlineCount, _pendingMessageCount, issue is not null);
+        var shown = (connection, _onlineCount, _pendingMessageCount, issue is not null, compatibility);
         if (_shownStatus != shown)
         {
             _shownStatus = shown;
             _status.Text = connection + (_onlineCount > 0 ? $" · {_onlineCount} máy" : " · Tin vẫn được lưu trên máy") +
+                (compatibility is null ? "" : " · Có máy không tương thích") +
                 (_pendingMessageCount > 0 ? $" · {_pendingMessageCount} tin chờ đồng bộ" : "");
             _status.ForeColor = issue is not null ? Theme.Error : _onlineCount > 0 ? Theme.Success : Theme.Muted;
-            _status.ToolTipText = issue is not null ? "Có vấn đề khi kết nối. Chọn Kết nối để quét lại hoặc kiểm tra mạng." :
+            var connectionTip = issue is not null ? "Có vấn đề khi kết nối. Chọn Kết nối để quét lại hoặc kiểm tra mạng." :
                 "Kết nối phản ánh các máy trực tuyến; khả năng chat không phụ thuộc máy điều phối.";
+            _status.ToolTipText = compatibility is null ? connectionTip : compatibility + Environment.NewLine + connectionTip;
         }
         _connectionActions.ToolTipText = _scanState.Text.Length > 0 ? _scanState.Text : "Quét mạng hiện tại, kiểm tra mạng hoặc xem chẩn đoán.";
     }
@@ -1018,8 +1048,10 @@ public sealed partial class MainForm : DpiForm
             var peers = await _scanner.ScanAsync(cancellation.Token, progress);
             if (!IsDisposed)
             {
-                diagnose = peers.Count == 0;
-                Publish(diagnose ? "Chưa tìm thấy máy" : $"Tìm thấy {peers.Count} máy");
+                var compatibility = _health.ProtocolCompatibilityNotice;
+                diagnose = peers.Count == 0 || compatibility is not null;
+                var result = peers.Count == 0 ? "Chưa tìm thấy máy" : $"Tìm thấy {peers.Count} máy";
+                Publish(compatibility is null ? result : result + " · " + compatibility);
                 await RefreshAsync();
             }
         }

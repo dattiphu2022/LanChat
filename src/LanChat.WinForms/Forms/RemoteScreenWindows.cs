@@ -106,6 +106,9 @@ internal sealed partial class RemoteScreenPrompt : RemoteScreenWindow
     private RemoteShareIndicator? _indicator;
     private readonly DesktopArm? _desktopArm;
     private int _desktopStatus, _firstDesktopGrant;
+    internal event Action<string?, bool>? DesktopNoticeChanged;
+
+    internal void RequestLocalDesktopResume() => _indicator?.RequestLocalResume();
 
     internal bool HasActiveDesktopShare => IsDesktop && Volatile.Read(ref _firstDesktopGrant) != 0 &&
         Volatile.Read(ref _desktopStatus) != (int)RemotePilotStatus.Ended && !End.IsCancellationRequested &&
@@ -224,7 +227,8 @@ internal sealed partial class RemoteScreenPrompt : RemoteScreenWindow
             if (status == RemotePilotStatus.AwaitingLocalResume && resumeGate.Required) resumeGate.Approve();
             else if (status == RemotePilotStatus.PausedInput && !resumeGate.Required && resumeGate.InputConfirmationRequired)
                 resumeGate.ApproveInput();
-        } : null, IsDesktop ? () => resumeGate?.InputConfirmationRequired == true : null);
+        } : null, IsDesktop ? () => resumeGate?.InputConfirmationRequired == true : null,
+            IsDesktop && DesktopNoticeChanged is not null ? (text, resume) => DesktopNoticeChanged?.Invoke(text, resume) : null);
         try { if (!indicator.TryShow()) { indicator.Dispose(); Close(); return; } }
         catch { indicator.Dispose(); Close(); return; }
         _indicator = indicator;
@@ -246,7 +250,11 @@ internal sealed partial class RemoteScreenPrompt : RemoteScreenWindow
                 Post(() =>
                 {
                     if (!End.IsCancellationRequested && ReferenceEquals(_indicator, indicator))
-                        indicator.UpdateDesktopStatus((RemotePilotStatus)Volatile.Read(ref _desktopStatus));
+                    {
+                        var current = (RemotePilotStatus)Volatile.Read(ref _desktopStatus);
+                        if (current == RemotePilotStatus.Ended) DesktopNoticeChanged?.Invoke(null, false);
+                        else indicator.UpdateDesktopStatus(current);
+                    }
                 });
             } : null
         };
@@ -274,6 +282,7 @@ internal sealed partial class RemoteScreenViewer : RemoteScreenWindow
     private readonly RemoteInputPictureBox _picture = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black };
     private readonly Label _state = new() { Dock = DockStyle.Top, Height = 33, Padding = new Padding(8, 5, 0, 0),
         Text = "Đang chờ người bên kia đồng ý. Chỉ xem, không thể điều khiển." };
+    private readonly ToolTip _desktopStateTip = new();
     private Bitmap? _bitmap;
 
     internal RemoteScreenViewer(string name, RemoteInputViewer? input = null)
@@ -390,6 +399,7 @@ internal sealed partial class RemoteScreenViewer : RemoteScreenWindow
                 _picture.ImagePainted -= DesktopImagePainted;
             }
             _inputTimer?.Stop(); _inputTimer?.Dispose(); _inputTimer = null;
+            _desktopStateTip.Dispose();
             ClearDesktopPicture();
         }
         base.Dispose(disposing);

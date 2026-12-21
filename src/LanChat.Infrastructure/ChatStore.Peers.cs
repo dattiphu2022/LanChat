@@ -12,14 +12,37 @@ public sealed partial class ChatStore
     private readonly ConcurrentDictionary<Guid, long> _lastConnectionWrites = new();
     internal PeerPresenceState PeerPresence { get; } = new();
 
-    private void RecordPeerContact(Guid nodeId)
+    internal event Action<Guid>? VerifiedPeerReturned;
+
+    private readonly Dictionary<Guid, long> _awaitingDeliveryContact = new();
+    internal void NoteMissedLiveSend(Guid nodeId)
     {
-        if (PeerPresence.Record(nodeId)) Interlocked.Increment(ref _presenceRevision);
+        lock (_awaitingDeliveryContact)
+        {
+            if (_awaitingDeliveryContact.Count >= 256 && !_awaitingDeliveryContact.ContainsKey(nodeId))
+                _awaitingDeliveryContact.Remove(_awaitingDeliveryContact.OrderBy(pair => pair.Value).First().Key);
+            _awaitingDeliveryContact[nodeId] = Stopwatch.GetTimestamp();
+        }
+    }
+
+    private void RecordPeerContact(Guid nodeId, bool promoted = false)
+    {
+        var changed = PeerPresence.Record(nodeId, out var known);
+        if (changed) SignalPeerDirectoryChange();
+        bool missed;
+        lock (_awaitingDeliveryContact) missed = _awaitingDeliveryContact.Remove(nodeId);
+        if (missed || promoted || (known && changed)) VerifiedPeerReturned?.Invoke(nodeId);
     }
 
     internal void ReportExpiredPresence()
     {
-        if (PeerPresence.ReportExpired()) Interlocked.Increment(ref _presenceRevision);
+        if (PeerPresence.ReportExpired()) SignalPeerDirectoryChange();
+    }
+
+    private void SignalPeerDirectoryChange()
+    {
+        Interlocked.Increment(ref _presenceRevision);
+        PeerDirectoryChanged?.Invoke();
     }
 
     internal TimeSpan PeerContactAge(Guid nodeId) => PeerPresence.Read(nodeId) is { } sample
@@ -32,14 +55,15 @@ public sealed partial class ChatStore
 
     internal async Task ObservePeerAsync(NodeInfoDto peer, string address, PeerObservation observation, CancellationToken ct)
     {
+        bool promoted = false;
         var recorded = await WriteAsync(db =>
         {
             var local = db.Required<LocalSettings>();
             if (peer.NodeId == local.NodeId || peer.User?.Id == local.UserId) return Task.FromResult(false);
-            UpsertPeer(db, peer, address, observation);
+            promoted = UpsertPeer(db, peer, address, observation);
             return Task.FromResult(true);
         }, ct).ConfigureAwait(false);
-        if (recorded && observation != PeerObservation.Discovery) RecordPeerContact(peer.NodeId);
+        if (recorded && observation != PeerObservation.Discovery) RecordPeerContact(peer.NodeId, promoted);
     }
 
     private bool VerifyKnownPresenceIdentity(NodeInfoDto info, Guid expected, CancellationToken ct)
@@ -78,7 +102,7 @@ public sealed partial class ChatStore
         await NotePeerConnectionAsync(connected.NodeId, ct, preferred, connected).ConfigureAwait(false);
     }
 
-    private void UpsertPeer(ChatDbContext db, NodeInfoDto peer, string address, PeerObservation observation)
+    private bool UpsertPeer(ChatDbContext db, NodeInfoDto peer, string address, PeerObservation observation)
     {
         if (peer.ProtocolVersion != NodeInfoDto.CurrentProtocol || peer.User is null || peer.NodeId == Guid.Empty || peer.User.Id == Guid.Empty ||
             peer.ServicePort is < 1024 or > 65535 || string.IsNullOrWhiteSpace(peer.User.DisplayName) || peer.User.DisplayName.Length > 100)
@@ -114,6 +138,7 @@ public sealed partial class ChatStore
         if (user is null) { user = new LocalUserProfile { Id = peer.User.Id }; db.Insert(user); }
         user.DisplayName = peer.User.DisplayName; user.FullName = peer.User.FullName; user.Nickname = peer.User.Nickname;
         user.Department = peer.User.Department; user.Position = peer.User.Position; user.Phone = peer.User.Phone; user.StatusMessage = peer.User.StatusMessage;
+        return !isNew && addressChanged;
     }
 
     internal PeerEndpoint GetPreferredPeerEndpoint(PeerEndpoint peer, CancellationToken ct)
@@ -184,6 +209,7 @@ public sealed partial class ChatStore
         if (!_write.Wait(0)) return;
         try
         {
+            var promoted = false;
             var recorded = await WriteLockedAsync(db =>
             {
                 var known = db.One<PeerNode>("NodeId=$0", nodeId);
@@ -204,11 +230,13 @@ public sealed partial class ChatStore
                 {
                     known.IPAddress = connected!.Address;
                     known.ServicePort = connected.Port;
+                    promoted = true;
                     db.NotePresenceChange();
                 }
                 return Task.FromResult(true);
             }, ct).ConfigureAwait(false);
             if (recorded) _lastConnectionWrites[nodeId] = Stopwatch.GetTimestamp();
+            if (promoted) VerifiedPeerReturned?.Invoke(nodeId);
         }
         finally { _write.Release(); }
     }
