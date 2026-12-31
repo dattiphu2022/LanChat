@@ -147,7 +147,7 @@ internal sealed class ImageGalleryForm : DpiForm
         finally { _strip.ResumeLayout(true); }
         try
         {
-            var progress = new Progress<FileProgress>(p => { if (!IsDisposed && generation == _generation) _status.Text = p.Completed >= p.Total ? "Đang đọc ảnh…" : $"Đang tải {p.Completed / 1024d:N0} / {p.Total / 1024d:N0} KB"; });
+            using var progress = new AttachmentDisplayProgress(p => { if (!IsDisposed && generation == _generation) _status.Text = p.Completed >= p.Total ? "Đang đọc ảnh…" : $"Đang tải {p.Completed / 1024d:N0} / {p.Total / 1024d:N0} KB"; });
             var (bitmap, source) = await _images.LoadGalleryAsync(item.File, selection.Token, progress);
             if (IsDisposed || generation != _generation || selection.IsCancellationRequested)
             {

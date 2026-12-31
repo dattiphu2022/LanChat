@@ -1,3 +1,15 @@
+## LanChat 2.2.0
+
+- **Truyền tệp ổn định hơn khi LAN chập chờn:** Định thời theo hoạt động thực của luồng tải, thử đường kết nối khác đã xác thực khi đường ưu tiên chậm. Một máy đang trực tuyến vẫn có thể tạm thời bận hoặc không cung cấp được một tệp.
+- **Tải tiếp có kiểm chứng:** Hai máy cùng hỗ trợ tính năng mới có thể tải lại từ phần đã xác minh của tệp tải trực tiếp từ 1 MiB trở lên khi kết nối bị gián đoạn hoặc mở lại LanChat. Dữ liệu từng phần được kiểm tra và giữ có giới hạn; chỉ xuất bản tệp hoàn chỉnh khi SHA-256 khớp. Máy cũ cùng giao thức v4 và truyền qua trung gian vẫn có thể tải theo cách cũ, bắt đầu lại từ đầu.
+- **Nhiều tệp, thời gian dài:** Giữ chỗ kết nối cho tin nhắn và tín hiệu trực tuyến, giới hạn phiên truyền đồng thời, lùi nhịp thử lại tự động khi nguồn lỗi và giảm số cập nhật tiến độ giao diện. Khi tin nhắn không còn trong danh sách cần tải, dừng lượt tự tải tương ứng; thao tác nhập/tải thủ công không bị hủy theo.
+- **Lưu tệp và chia sẻ thư mục:** Hạn chế sửa bản sao cục bộ trùng lúc, kiểm tra nguồn và nội dung trước khi phục hồi, làm mới giới hạn không hoạt động khi luồng chia sẻ thư mục có tiến triển. Giữ nguyên cơ chế xác thực, quyền chia sẻ và thu hồi.
+- **Chờ tệp lớn và tuyến trung gian:** Thời gian chờ phản hồi trực tiếp sau khi gửi yêu cầu tăng theo kích thước tệp (30 giây + số MiB / 8, tối đa 43 phút 10 giây ở giới hạn tệp 20 GiB); việc chuẩn bị nguồn có giới hạn 45 phút. Máy trung gian chuyển tiếp ngay từng phần byte đọc được, không chờ đủ cả bộ đệm; giới hạn không hoạt động vẫn áp dụng.
+- **Chia sẻ thư mục và cập nhật qua LAN:** Dành tối đa 2 phút thử dùng lại tệp cục bộ trước khi yêu cầu truyền các tệp còn thiếu; không cần bổ sung thông điệp giao thức cho máy cũ. Với bộ cài cập nhật LAN, thời gian chuẩn bị nguồn tăng theo kích thước (30 giây + số MiB / 8, tối đa 158 giây với 1 GiB), còn giới hạn không hoạt động trong lúc nhận nội dung vẫn là 30 giây. Không thay đổi đường cập nhật Internet.
+- **Tương thích và cài đặt:** Giữ Windows 10 x64 từ 1903/Windows 11 x64, .NET Framework 4.8, giao thức v4 và giấy phép MIT. Cài đè bằng cùng tài khoản Windows, không xóa dữ liệu; nâng cấp cả hai máy để dùng đầy đủ khả năng tải tiếp mới.
+
+Các thay đổi truyền tệp được kiểm thử trên Windows với môi trường loopback cô lập; chưa đo thông lượng trên hai PC vật lý. Không sử dụng mạng BitTorrent, tracker công cộng hay chia sẻ ngoài cơ chế LAN hiện có.
+
 ## LanChat 2.1.0
 
 - **Tin nhắn và tệp đến sớm hơn:** Sau khi lưu tin, LanChat báo ngay cho máy nhận đang trực tuyến. Tin mới và thông báo tệp đính kèm không phải chờ đồng bộ xong lịch sử; một máy phản hồi chậm không giữ các cuộc trò chuyện khác. Với tệp lớn, nhìn thấy tin đính kèm không có nghĩa là đã tải xong nội dung.

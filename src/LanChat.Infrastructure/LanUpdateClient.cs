@@ -48,7 +48,8 @@ public sealed class LanUpdateClient(ChatStore store, PeerTransport transport, Wi
             var stream = await tls.ConnectAsync(client.GetStream(), lifetime.Token).ConfigureAwait(false);
             try
             {
-                var caller = await store.GetNodeInfoAsync(ct).ConfigureAwait(false); var requestId = Guid.NewGuid();
+                lifetime.CancelAfter(UpdatePackage.LanPreparationTimeout(package.Size));
+                var caller = await store.GetNodeInfoAsync(lifetime.Token).ConfigureAwait(false); var requestId = Guid.NewGuid();
                 await WireProtocol.WriteAsync(stream, wire.Encode(caller.NodeId, "UpdateDownload", new UpdateDownloadRequest(caller, package.Id), requestId), lifetime.Token).ConfigureAwait(false);
                 var response = await wire.ReadTcpResponseAsync(stream, caller.NodeId, requestId, "UpdateDownloadResponse", lifetime.Token, peer.NodeId).ConfigureAwait(false);
                 var reply = WireProtocol.Payload<UpdateReply>(response);

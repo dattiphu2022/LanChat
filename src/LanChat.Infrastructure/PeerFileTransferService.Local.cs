@@ -31,7 +31,7 @@ public sealed partial class PeerFileTransferService
         if (!File.Exists(path)) return null;
         try
         {
-            var record = JsonSerializer.Deserialize<LocationRecord>(File.ReadAllText(path));
+            var record = ReadLocalJson<LocationRecord>(path);
             if (record is null || !Path.IsPathRooted(record.Path) || !string.Equals(record.Hash, file.Sha256, StringComparison.OrdinalIgnoreCase) ||
                 (record.PendingDestination is not null && !Path.IsPathRooted(record.PendingDestination)))
                 throw new InvalidDataException("Thông tin vị trí tệp không hợp lệ.");
@@ -42,13 +42,32 @@ public sealed partial class PeerFileTransferService
     private Task WriteLocationAsync(AttachmentDto file, LocationRecord record, CancellationToken ct) =>
         WriteLocalJsonAsync(LocationPath(file), record, ct);
 
+    // Only small local metadata uses this helper. Keep one read handle across
+    // the length check and parse; share deletion so readers cannot block a
+    // concurrent atomic replacement on Windows.
+    private const int MaxLocalMetadataBytes = 1024 * 1024;
+    private static T? ReadLocalJson<T>(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.Read | FileShare.Delete);
+        if (stream.Length > MaxLocalMetadataBytes) throw new IOException("Thông tin vị trí tệp quá lớn.");
+        using var reader = new StreamReader(stream);
+        return JsonSerializer.Deserialize<T>(reader.ReadToEnd());
+    }
+
     private static async Task WriteLocalJsonAsync<T>(string target, T value, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var temporary = target + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            await FrameworkIO.WriteTextAsync(temporary, JsonSerializer.Serialize(value), ct).ConfigureAwait(false);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+            if (bytes.Length > MaxLocalMetadataBytes) throw new IOException("Thông tin vị trí tệp quá lớn.");
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true))
+            {
+                await stream.WriteAsync(bytes, 0, bytes.Length, ct).ConfigureAwait(false);
+                stream.Flush(true);
+            }
             ct.ThrowIfCancellationRequested(); FrameworkIO.PublishFile(temporary, target);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

@@ -149,7 +149,7 @@ public sealed partial class MainForm
         _sharedFolderOpen = cancel;
         try
         {
-            var report = new Progress<FileProgress>(value => { if (!cancel.IsCancellationRequested) progress.Report(value); });
+            using var report = new AttachmentDisplayProgress(value => { if (!cancel.IsCancellationRequested) progress.Report(value); });
             if (!folder.IsOwner) progress.Show(UiInteraction.Owner(this));
             var result = await Task.Run(() => _sharedFolders.OpenAsync(folder.ConversationId, folder.Id, report, cancel.Token), cancel.Token);
             if (cancel.IsCancellationRequested || !IsCurrentSharedFolderChat(folder.ConversationId)) return;

@@ -8,7 +8,7 @@ public sealed partial class PeerFileTransferService
     private readonly SemaphoreSlim _relaySlots = new(4);
 
     internal async Task RelayFileAsync(FileRelayRequest request, Guid requester, Stream destination, Guid localNodeId,
-        Guid requestId, CancellationToken ct)
+        Guid requestId, CancellationToken ct, Action? wroteBytes = null)
     {
         Task ReplyAsync(bool available) => WireProtocol.WriteAsync(destination,
             wire.Encode(localNodeId, "FileRelayResponse", new FileAvailability(available, available ? request.Length : 0), requestId), ct);
@@ -38,9 +38,10 @@ public sealed partial class PeerFileTransferService
             using (source)
             {
                 await ReplyAsync(source is not null).ConfigureAwait(false);
+                wroteBytes?.Invoke();
                 if (source is null) return;
                 using var abort = ct.Register(() => source.Client.Close());
-                await FileTransferCrypto.RelayAsync(source.Stream, destination, request.Length, source.Client.Close, ct).ConfigureAwait(false);
+                await FileTransferCrypto.RelayAsync(source.Stream, destination, request.Length, source.Client.Close, ct, wroteBytes).ConfigureAwait(false);
             }
         }
         finally { _relaySlots.Release(); }

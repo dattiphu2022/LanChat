@@ -72,7 +72,7 @@ internal sealed class AttachmentActions : IDisposable
         _errors.Remove(file.Id); _states[file.Id] = "Đang chuẩn bị…"; Notify(file.Id);
         try
         {
-            var progress = new Progress<FileProgress>(p => { if (!_disposed) Report(file.Id, p); });
+            using var progress = new AttachmentDisplayProgress(p => { if (!_disposed) Report(file.Id, p); });
             await Task.Run(() => files.PrepareOpenAsync(file, progress, networkLifetime), networkLifetime);
         }
         catch (OperationCanceledException) when (networkLifetime.IsCancellationRequested) { }
@@ -111,7 +111,7 @@ internal sealed class AttachmentActions : IDisposable
         using var progress = new AttachmentOpenProgressForm(file.FileName, cancellation, isFolder);
         try
         {
-            var report = new Progress<FileProgress>(p => { if (!progress.IsDisposed && !cancellation.IsCancellationRequested) { progress.Report(p); Report(file.Id, p); } });
+            using var report = new AttachmentDisplayProgress(p => { if (!progress.IsDisposed && !cancellation.IsCancellationRequested) { progress.Report(p); Report(file.Id, p); } });
             var prepare = Task.Run(() => files.PrepareOpenAsync(file, report, cancellation.Token));
             if (await Task.WhenAny(prepare, Task.Delay(350, cancellation.Token)) != prepare && !cancellation.IsCancellationRequested)
                 progress.Show(UiInteraction.Owner(owner));

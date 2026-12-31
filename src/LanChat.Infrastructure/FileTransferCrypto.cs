@@ -8,6 +8,7 @@ namespace LanChat.Infrastructure;
 
 internal static class FileTransferCrypto
 {
+    internal static readonly TimeSpan BodyReadIdle = TimeSpan.FromSeconds(15);
     private const int ChunkBytes = 64 * 1024;
     private const int SaltBytes = 32;
     private const int TagBytes = DeviceIdentity.TagBytes;
@@ -23,18 +24,20 @@ internal static class FileTransferCrypto
         finally { Array.Clear(prk, 0, prk.Length); }
     }
 
-    private static byte[] Metadata(string hash, long length) =>
-        Encoding.ASCII.GetBytes("LanChat-v4/file/" + hash.ToLowerInvariant() + "/" + length.ToString(CultureInfo.InvariantCulture));
+    private static byte[] Metadata(string hash, long length, string? rangeContext) =>
+        Encoding.ASCII.GetBytes("LanChat-v4/file/" + hash.ToLowerInvariant() + "/" + length.ToString(CultureInfo.InvariantCulture) +
+            (rangeContext is null ? "" : "/" + rangeContext));
 
-    internal static async Task WriteAsync(Stream plaintext, Stream network, long length, string hash, byte[] key, CancellationToken ct)
+    internal static async Task WriteAsync(Stream plaintext, Stream network, long length, string hash, byte[] key, CancellationToken ct, Action? wroteBytes = null, string? rangeContext = null)
     {
         var salt = FrameworkIO.RandomBytes(SaltBytes);
         await network.WriteAsync(salt, ct).ConfigureAwait(false);
+        wroteBytes?.Invoke();
         var sessionKey = SessionKey(key, salt);
         var clear = new byte[ChunkBytes];
         var encrypted = new byte[ChunkBytes + TagBytes];
         var nonce = new byte[DeviceIdentity.NonceBytes];
-        var metadata = Metadata(hash, length);
+        var metadata = Metadata(hash, length, rangeContext);
         try
         {
             using var aes = new AesGcm(sessionKey, TagBytes);
@@ -47,6 +50,7 @@ internal static class FileTransferCrypto
                 BinaryPrimitives.WriteUInt32BigEndian(nonce.AsSpan(8), sequence++);
                 aes.Encrypt(nonce, clear.AsSpan(0, count), encrypted.AsSpan(0, count), encrypted.AsSpan(count, TagBytes), metadata);
                 await network.WriteAsync(encrypted, 0, count + TagBytes, ct).ConfigureAwait(false);
+                wroteBytes?.Invoke();
                 left -= count;
             } while (left > 0);
         }
@@ -54,15 +58,16 @@ internal static class FileTransferCrypto
     }
 
     internal static async Task ReadAsync(Stream network, Stream plaintext, long length, string hash, byte[] key,
-        IProgress<FileProgress>? progress, Action abort, CancellationToken ct)
+        IProgress<FileProgress>? progress, Action abort, CancellationToken ct, TimeSpan? readIdle = null, string? rangeContext = null)
     {
+        using var reader = new TransferIdleReader(ct, abort, readIdle ?? BodyReadIdle);
         var salt = new byte[SaltBytes];
-        await ReadFromNetworkAsync(network, salt, salt.Length, abort, ct).ConfigureAwait(false);
+        await reader.FillAsync(network, salt, salt.Length).ConfigureAwait(false);
         var sessionKey = SessionKey(key, salt);
         var clear = new byte[ChunkBytes];
         var encrypted = new byte[ChunkBytes + TagBytes];
         var nonce = new byte[DeviceIdentity.NonceBytes];
-        var metadata = Metadata(hash, length);
+        var metadata = Metadata(hash, length, rangeContext);
         try
         {
             using var aes = new AesGcm(sessionKey, TagBytes);
@@ -72,7 +77,7 @@ internal static class FileTransferCrypto
             do
             {
                 var count = (int)Math.Min(length - completed, ChunkBytes);
-                await ReadFromNetworkAsync(network, encrypted, count + TagBytes, abort, ct).ConfigureAwait(false);
+                await reader.FillAsync(network, encrypted, count + TagBytes).ConfigureAwait(false);
                 BinaryPrimitives.WriteUInt32BigEndian(nonce.AsSpan(8), sequence++);
                 aes.Decrypt(nonce, encrypted.AsSpan(0, count), encrypted.AsSpan(count, TagBytes), clear.AsSpan(0, count), metadata);
                 digest.AppendData(clear, 0, count);
@@ -87,26 +92,21 @@ internal static class FileTransferCrypto
         finally { Array.Clear(sessionKey, 0, sessionKey.Length); Array.Clear(clear, 0, clear.Length); }
     }
 
-    internal static async Task RelayAsync(Stream source, Stream destination, long length, Action abort, CancellationToken ct)
+    internal static async Task RelayAsync(Stream source, Stream destination, long length, Action abort, CancellationToken ct, Action? wroteBytes = null, TimeSpan? readIdle = null)
     {
+        using var reader = new TransferIdleReader(ct, abort, readIdle ?? BodyReadIdle);
         var chunks = Math.Max(1, (length + ChunkBytes - 1) / ChunkBytes);
         var remaining = SaltBytes + length + chunks * TagBytes;
         var buffer = new byte[ChunkBytes];
         while (remaining > 0)
         {
-            var count = (int)Math.Min(remaining, buffer.Length);
-            await ReadFromNetworkAsync(source, buffer, count, abort, ct).ConfigureAwait(false);
+            // Do not buffer a full relay frame before forwarding. A slow but live upstream
+            // could otherwise leave the downstream reader idle for longer than its deadline.
+            var count = await reader.ReadSomeAsync(source, buffer, 0, (int)Math.Min(remaining, buffer.Length)).ConfigureAwait(false);
             await destination.WriteAsync(buffer, 0, count, ct).ConfigureAwait(false);
+            wroteBytes?.Invoke();
             remaining -= count;
         }
-    }
-
-    private static async Task ReadFromNetworkAsync(Stream stream, byte[] buffer, int length, Action abort, CancellationToken ct)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        using var close = deadline.Token.Register(abort);
-        await ReadExactlyAsync(stream, buffer, length, deadline.Token).ConfigureAwait(false);
     }
 
     private static async Task ReadExactlyAsync(Stream stream, byte[] buffer, int length, CancellationToken ct)

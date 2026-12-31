@@ -127,6 +127,33 @@ public sealed class MentionForwardingTests
     }
 
     [Fact]
+    public async Task ClosingProgressObserverAfterFirstCommittedForwardDoesNotLoseResultsOrCauseDuplicateRetry()
+    {
+        var cluster = Guid.NewGuid(); var secret = FrameworkIO.RandomBytes(32);
+        await using var a = new TestNode(cluster, secret, "A");
+        await using var b = new TestNode(cluster, secret, "B");
+        await using var c = new TestNode(cluster, secret, "C");
+        await a.InitializeAsync(); await b.InitializeAsync(); await c.InitializeAsync();
+        var group = await Group(a, b, c);
+        var first = await Distributed(a).SendToConversationAsync(group, "first");
+        var second = await Distributed(a).SendToConversationAsync(group, "second");
+        var bId = (await b.Store.GetIdentityAsync()).UserId;
+        var requests = new[] { new ForwardRequest(first.Id, new(bId, false, "B")), new ForwardRequest(second.Id, new(bId, false, "B")) };
+        var observerFailures = 0;
+        var results = await a.Host.Services.GetRequiredService<IChatService>().ForwardBatchAsync(requests,
+            new ImmediateProgress<ForwardProgress>(p => {
+                if (p.Completed > 0) { observerFailures++; throw new ObjectDisposedException("Closed progress window"); }
+            }));
+        Assert.True(observerFailures > 0);
+        Assert.Equal(2, results.Length);
+        Assert.All(results, result => Assert.Equal(ForwardOutcome.Queued, result.Outcome));
+        Assert.Empty(results.Where(result => result.Outcome != ForwardOutcome.Queued));
+        var conversation = await a.Store.OpenDirectAsync(bId);
+        var messages = await a.Store.GetMessagesAsync(conversation);
+        Assert.Equal(new[] { "first", "second" }, messages.Select(m => m.Text));
+        Assert.Equal(2, results.Select(r => r.CreatedMessageId).Distinct().Count());
+    }
+    [Fact]
     public async Task LocationReadDoesNotWaitForWriterAndPreparationIsSharedWhenOneSubscriberCancels()
     {
         await using var node = new TestNode(Guid.NewGuid(), FrameworkIO.RandomBytes(32), "A"); await node.InitializeAsync();
@@ -142,7 +169,7 @@ public sealed class MentionForwardingTests
         cancel.Cancel(); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => foreground);
         Assert.False(background.IsCompleted); release.SetResult(true); Assert.True(File.Exists(await background)); Assert.Equal(1, preparations);
         Assert.Equal(TimeSpan.FromSeconds(30), PeerFileTransferService.SourceResponseTimeout(0));
-        Assert.Equal(TimeSpan.FromMinutes(5), PeerFileTransferService.SourceResponseTimeout(20L * 1024 * 1024 * 1024));
+        Assert.Equal(TimeSpan.FromSeconds(2590), PeerFileTransferService.SourceResponseTimeout(20L * 1024 * 1024 * 1024));
     }
     private sealed class ImmediateProgress<T>(Action<T> action) : IProgress<T> { public void Report(T value) => action(value); }
 

@@ -49,7 +49,7 @@ internal sealed class ForwardBatchForm : DpiForm
         _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         try
         {
-            var report = new Progress<ForwardProgress>(p =>
+            using var report = new AttachmentForwardDisplayProgress(p =>
             {
                 if (IsDisposed || !_working || _operation.IsCancellationRequested) return;
                 _progress.Value = p.Total == 0 ? 0 : Math.Min(1000, p.Completed * 1000 / p.Total);

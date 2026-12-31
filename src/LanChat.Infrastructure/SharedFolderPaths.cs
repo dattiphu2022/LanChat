@@ -89,7 +89,7 @@ internal static class SharedFolderPaths
         internal FileStream Stream { get; }
         internal string Stamp { get; }
         internal FileLease(DirectoryLease parent, FileStream stream, string stamp) { _parent = parent; Stream = stream; Stamp = stamp; }
-        public void Dispose() { Stream.Dispose(); _parent.Dispose(); }
+        public void Dispose() { try { Stream.Dispose(); } finally { _parent.Dispose(); } }
     }
 
     internal static FileLease Read(string path)
@@ -117,6 +117,21 @@ internal static class SharedFolderPaths
             return new(parent, new FileStream(handle, FileAccess.Write, 65536, isAsync: true), "");
         }
         catch { handle?.Dispose(); parent.Dispose(); throw; }
+    }
+
+    // Only for a file in the private staging generation which was created by this operation.
+    // Retain ancestor leases, no-follow and hard-link checks during deletion.
+    internal static bool TryDeleteFile(string path)
+    {
+        try
+        {
+            using var parent = OpenDirectory(Path.GetDirectoryName(path)!);
+            DeleteEntry(path, directory: false);
+            return true;
+        }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (FileNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { return false; }
     }
 
     internal static bool TryDeleteTree(string path)

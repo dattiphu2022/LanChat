@@ -69,7 +69,7 @@ public sealed class AttachmentForm : DpiForm
             try
             {
                 _state.Text = "Đang tìm nguồn và tải tệp…";
-                var progress = new Progress<FileProgress>(p =>
+                using var progress = new AttachmentDisplayProgress(p =>
                 {
                     if (_closed || !ReferenceEquals(_operation, cancellation) || cancellation.IsCancellationRequested) return;
                     _progress.Value = p.Total <= 0 ? 0 : (int)Math.Max(0, Math.Min(1000, p.Completed * 1000d / p.Total));

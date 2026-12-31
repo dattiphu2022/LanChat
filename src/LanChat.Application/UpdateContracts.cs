@@ -3,9 +3,14 @@ namespace LanChat.Application;
 public sealed record UpdatePackage(string Tag, long Size, string Digest)
 {
     public const string AssetName = "LanChat-Setup-Windows-x64.exe";
+    private const long MaxPackageBytes = 1073741824;
+    // LAN sends a signed header only after hashing the selected installer. Allow a
+    // bounded conservative 8 MiB/s disk rate, but keep the normal body idle limit.
+    public static TimeSpan LanPreparationTimeout(long size) =>
+        TimeSpan.FromSeconds(30 + Math.Min(MaxPackageBytes, Math.Max(0L, size)) / (8d * 1024 * 1024));
     public string Id => Tag + "/" + Digest.Substring(7);
     public string Version => Tag.Substring(1);
-    public static bool IsValid(UpdatePackage? package) => package is { Size: > 0 and <= 1073741824, Digest.Length: 71 } &&
+    public static bool IsValid(UpdatePackage? package) => package is { Size: > 0 and <= MaxPackageBytes, Digest.Length: 71 } &&
         TryVersion(package.Tag, out _) && package.Digest.StartsWith("sha256:", StringComparison.Ordinal) && package.Digest.Skip(7).All(Uri.IsHexDigit);
     public static bool TryVersion(string? tag, out Version version)
     {

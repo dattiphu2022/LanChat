@@ -29,16 +29,16 @@ internal sealed partial class SharedFolderService
         return signed.Body;
     }
 
-    internal async Task ServeAsync(Stream stream, NetworkEnvelope request, Guid localNode, Action abort, CancellationToken ct)
+    internal async Task ServeAsync(Stream stream, NetworkEnvelope request, Guid localNode, Action abort, CancellationToken ct, Action activity)
     {
-        try { await ServeCoreAsync(stream, request, localNode, abort, ct).ConfigureAwait(false); }
+        try { await ServeCoreAsync(stream, request, localNode, abort, ct, activity).ConfigureAwait(false); }
         catch (Exception ex)
         {
             if (!ct.IsCancellationRequested) logger.LogDebug("Shared folder read ended with {ErrorType}", ex.GetType().Name);
         }
     }
 
-    private async Task ServeCoreAsync(Stream stream, NetworkEnvelope request, Guid localNode, Action abort, CancellationToken ct)
+    private async Task ServeCoreAsync(Stream stream, NetworkEnvelope request, Guid localNode, Action abort, CancellationToken ct, Action activity)
     {
         var hello = WireProtocol.Payload<Hello>(request);
         if (hello.Owner != localNode || hello.Recipient != request.SourceNodeId || hello.Share == Guid.Empty || hello.Conversation == Guid.Empty)
@@ -89,8 +89,9 @@ internal sealed partial class SharedFolderService
             var wrapped = DeviceIdentity.Seal(key, [(hello.RecipientUser, keys)], KeyContext(session));
             await SendAsync(stream, localNode, ReadyFrame, proof.RequestId,
                 Sign("ready", new Header(session, false, bytes.Length, hash, wrapped)), token).ConfigureAwait(false);
+            activity();
             using (var input = new MemoryStream(bytes, writable: false))
-                await FileTransferCrypto.WriteAsync(input, stream, bytes.Length, hash, key, token).ConfigureAwait(false);
+                await FileTransferCrypto.WriteAsync(input, stream, bytes.Length, hash, key, token, activity).ConfigureAwait(false);
 
             NetworkEnvelope want;
             using (var wait = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -106,6 +107,7 @@ internal sealed partial class SharedFolderService
                 requested.Indices.Any(index => index < 0 || index >= tree.Manifest.Files.Length))
                 throw new InvalidDataException("Yêu cầu nội dung thư mục không hợp lệ.");
 
+            activity();
             foreach (var index in requested.Indices)
             {
                 token.ThrowIfCancellationRequested();
@@ -113,7 +115,7 @@ internal sealed partial class SharedFolderService
                 using var input = SharedFolderPaths.Read(SharedFolderPaths.Child(source.Path, file.RelativePath));
                 if (input.Stamp != tree.Stamps[index]) throw new IOException("Nguồn đã thay đổi trong lúc cập nhật.");
                 var fileKey = EntryKey(key, index);
-                try { await FileTransferCrypto.WriteAsync(input.Stream, stream, file.FileSize, file.Sha256, fileKey, token).ConfigureAwait(false); }
+                try { await FileTransferCrypto.WriteAsync(input.Stream, stream, file.FileSize, file.Sha256, fileKey, token, activity).ConfigureAwait(false); }
                 finally { Array.Clear(fileKey, 0, fileKey.Length); }
             }
             var current = await CaptureAsync(source, grant.Folder.Name, hash: false, token).ConfigureAwait(false);
@@ -167,12 +169,14 @@ internal sealed partial class SharedFolderService
             using (stream)
             using (var round = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                round.CancelAfter(TimeSpan.FromMinutes(30));
+                // Bound stalled/initial control work, not the total duration of a healthy folder.
+                void Activity() => round.CancelAfter(TimeSpan.FromMinutes(30));
+                round.CancelAfter(PeerFileTransferService.FilePreparationLimit);
                 using var abort = round.Token.Register(client.Close);
                 var authenticated = false;
                 try
                 {
-                    return await PullAsync(grant, local, keys, stream, client.Close, () => authenticated = true, progress, round.Token)
+                    return await PullAsync(grant, local, keys, stream, client.Close, () => authenticated = true, progress, round.Token, Activity)
                         .ConfigureAwait(false);
                 }
                 catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
@@ -183,7 +187,7 @@ internal sealed partial class SharedFolderService
     }
 
     private async Task<SharedFolderOpenResult> PullAsync(ChatStore.FolderGrant grant, NodeIdentity local, DevicePublicKeys keys,
-        Stream stream, Action abort, Action authenticated, IProgress<FileProgress>? progress, CancellationToken ct)
+        Stream stream, Action abort, Action authenticated, IProgress<FileProgress>? progress, CancellationToken ct, Action activity)
     {
         var id = grant.Folder.Id;
         var hello = new Hello(grant.Folder.ConversationId, id.ShareId, id.OwnerNodeId, local.NodeId, local.UserId);
@@ -204,6 +208,7 @@ internal sealed partial class SharedFolderService
         await SendAsync(stream, local.NodeId, ProofFrame, proof, Sign("proof", session), ct).ConfigureAwait(false);
         var ready = await wire.ReadTcpResponseAsync(stream, local.NodeId, proof, ReadyFrame, ct, id.OwnerNodeId).ConfigureAwait(false);
         var header = Verify<Header>("ready", ready, keys);
+        activity();
         if (header.Session != session) throw new InvalidDataException("Phiên đọc thư mục không khớp.");
         if (header.Revoked)
         {
@@ -219,18 +224,18 @@ internal sealed partial class SharedFolderService
         try
         {
             using var payload = new MemoryStream(header.Size);
-            await FileTransferCrypto.ReadAsync(stream, payload, header.Size, header.Hash, key, null, abort, ct).ConfigureAwait(false);
+            await FileTransferCrypto.ReadAsync(stream, payload, header.Size, header.Hash, key, new ActivityProgress(activity), abort, ct).ConfigureAwait(false);
             payload.Position = 0;
             var manifest = await JsonSerializer.DeserializeAsync<FolderManifest>(payload, cancellationToken: ct).ConfigureAwait(false)
                 ?? throw new InvalidDataException("Thiếu danh sách thư mục.");
             PeerFileTransferService.ValidateManifest(manifest, grant.Folder.Name);
-            return await StageAsync(grant, local.NodeId, session, header.Hash, manifest, key, keys, stream, abort, progress, ct).ConfigureAwait(false);
+            return await StageAsync(grant, local.NodeId, session, header.Hash, manifest, key, keys, stream, abort, progress, ct, activity).ConfigureAwait(false);
         }
         finally { Array.Clear(key, 0, key.Length); }
     }
 
     private async Task<SharedFolderOpenResult> StageAsync(ChatStore.FolderGrant grant, Guid node, Transcript session, string hash,
-        FolderManifest manifest, byte[] key, DevicePublicKeys device, Stream stream, Action abort, IProgress<FileProgress>? progress, CancellationToken ct)
+        FolderManifest manifest, byte[] key, DevicePublicKeys device, Stream stream, Action abort, IProgress<FileProgress>? progress, CancellationToken ct, Action activity)
     {
         var bytes = manifest.Files.Sum(f => f.FileSize);
         if (new DriveInfo(Path.GetPathRoot(options.DataDirectory)!).AvailableFreeSpace < bytes + 64L * 1024 * 1024)
@@ -238,40 +243,44 @@ internal sealed partial class SharedFolderService
         var id = grant.Folder.Id;
         var generation = Guid.NewGuid();
         var target = GenerationPath(id, generation);
+        // A v4 sender allows five minutes after the manifest for our signed Want.
+        // Local cache reuse is only an optimization: cap it well below that deadline.
+        using var reuseBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        reuseBudget.CancelAfter(TimeSpan.FromMinutes(2));
         await store.ReserveFolderGenerationAsync(id, generation, bytes, ct).ConfigureAwait(false);
         var previous = GetCachedPath(grant);
         var published = false;
         try
         {
             using (SharedFolderPaths.OpenDirectory(target, create: true)) { }
-            foreach (var directory in manifest.Directories.OrderBy(value => value.Count(c => c == '/')))
-            {
-                ct.ThrowIfCancellationRequested();
-                using var created = SharedFolderPaths.OpenDirectory(SharedFolderPaths.Child(target, directory), create: true);
-            }
-
             long copied = 0;
-            var missing = new List<int>();
             progress?.Report(new(0, bytes, AttachmentPhase.Preparing));
-            for (var i = 0; i < manifest.Files.Length; i++)
-            {
-                var file = manifest.Files[i];
-                if (previous is null || !await TryReuseAsync(previous, target, file, ct).ConfigureAwait(false)) { missing.Add(i); continue; }
-                copied += file.FileSize;
-                progress?.Report(new(copied, bytes));
-            }
+            var missing = await PlanMissingFilesAsync(manifest.Files.Length, ct, reuseBudget.Token,
+                (index, token) => previous is null ? Task.FromResult(false) : TryReuseAsync(previous, target, manifest.Files[index], token),
+                index =>
+                {
+                    copied += manifest.Files[index].FileSize;
+                    activity();
+                    progress?.Report(new(copied, bytes));
+                }).ConfigureAwait(false);
+            reuseBudget.CancelAfter(Timeout.InfiniteTimeSpan);
             var want = Guid.NewGuid();
             await SendAsync(stream, node, WantFrame, want, Sign("want", new Wanted(session, hash, missing.ToArray())), ct).ConfigureAwait(false);
+            activity();
             foreach (var index in missing)
             {
                 var file = manifest.Files[index];
                 var path = SharedFolderPaths.Child(target, file.RelativePath);
+                // Build only the parent needed for this item; thousands of optional empty
+                // directories need not delay the signed Want sent to a legacy sender.
+                using var parent = SharedFolderPaths.OpenDirectory(Path.GetDirectoryName(path)!, create: true);
                 using var output = SharedFolderPaths.CreateFile(path);
                 var fileKey = EntryKey(key, index);
                 try
                 {
                     var offset = copied;
-                    var report = progress is null ? null : new OffsetProgress(progress, offset, bytes);
+                    // Deadline renewal must work even without a visible progress consumer.
+                    var report = new ActivityProgress(activity, progress is null ? null : new OffsetProgress(progress, offset, bytes));
                     await FileTransferCrypto.ReadAsync(stream, output.Stream, file.FileSize, file.Sha256, fileKey, report, abort, ct).ConfigureAwait(false);
                     await output.Stream.FlushAsync(ct).ConfigureAwait(false);
                 }
@@ -281,6 +290,11 @@ internal sealed partial class SharedFolderService
             var complete = await wire.ReadTcpResponseAsync(stream, node, want, CompleteFrame, ct, id.OwnerNodeId).ConfigureAwait(false);
             if (Verify<Completed>("complete", complete, device) != new Completed(session, hash))
                 throw new InvalidDataException("Máy nguồn chưa xác nhận xong.");
+            foreach (var directory in manifest.Directories.OrderBy(value => value.Count(c => c == '/')))
+            {
+                ct.ThrowIfCancellationRequested();
+                using var created = SharedFolderPaths.OpenDirectory(SharedFolderPaths.Child(target, directory), create: true);
+            }
             using (SharedFolderPaths.OpenDirectory(target)) MarkCachedTreeReadOnly(target, manifest, ct);
             var updated = DateTimeOffset.UtcNow;
             published = await store.PublishFolderGenerationAsync(grant.Folder.ConversationId, id, generation, FolderFingerprint(manifest), updated, ct)
@@ -296,20 +310,65 @@ internal sealed partial class SharedFolderService
         }
     }
 
-    private static async Task<bool> TryReuseAsync(string previous, string target, FolderFile file, CancellationToken ct)
+    internal static async Task<List<int>> PlanMissingFilesAsync(int count, CancellationToken caller, CancellationToken reuseBudget,
+        Func<int, CancellationToken, Task<bool>> tryReuse, Action<int> reused)
+    {
+        var missing = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            caller.ThrowIfCancellationRequested();
+            bool accepted = false;
+            if (!reuseBudget.IsCancellationRequested)
+                try { accepted = await tryReuse(i, reuseBudget).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (reuseBudget.IsCancellationRequested && !caller.IsCancellationRequested) { }
+            caller.ThrowIfCancellationRequested();
+            if (accepted) reused(i);
+            else missing.Add(i);
+        }
+        return missing;
+    }
+
+    internal static async Task<bool> TryReuseAsync(string previous, string target, FolderFile file, CancellationToken ct,
+        Func<Stream, Stream, CancellationToken, Task<byte[]>>? copyAndHash = null)
     {
         SharedFolderPaths.FileLease input;
         try { input = SharedFolderPaths.Read(SharedFolderPaths.Child(previous, file.RelativePath)); }
         catch (Exception ex) when (IsFolderFailure(ex) && !ct.IsCancellationRequested) { return false; }
         using (input)
         {
-            if (input.Stream.Length != file.FileSize || !string.Equals(
-                FrameworkIO.Hex(await FrameworkIO.HashAsync(input.Stream, ct).ConfigureAwait(false)), file.Sha256, StringComparison.OrdinalIgnoreCase))
-                return false;
-            input.Stream.Position = 0;
-            using var output = SharedFolderPaths.CreateFile(SharedFolderPaths.Child(target, file.RelativePath));
-            await input.Stream.CopyToAsync(output.Stream, ct).ConfigureAwait(false);
-            return true;
+            if (input.Stream.Length != file.FileSize) return false;
+            var path = SharedFolderPaths.Child(target, file.RelativePath);
+            using var parent = SharedFolderPaths.OpenDirectory(Path.GetDirectoryName(path)!, create: true);
+            bool created = false, accepted = false;
+            try
+            {
+                bool matches;
+                using (var output = SharedFolderPaths.CreateFile(path))
+                {
+                    created = true;
+                    var digest = await (copyAndHash is null ? FrameworkIO.CopyAndHashAsync(input.Stream, output.Stream, ct) : copyAndHash(input.Stream, output.Stream, ct)).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    matches = string.Equals(FrameworkIO.Hex(digest), file.Sha256, StringComparison.OrdinalIgnoreCase);
+                }
+                accepted = matches;
+                return accepted;
+            }
+            finally
+            {
+                // A timed-out or mismatched speculative copy must not occupy the path
+                // that the verified network receive will use. Never delete outside staging.
+                if (created && !accepted && !SharedFolderPaths.TryDeleteFile(path))
+                    throw new IOException("Could not clear incomplete staged folder file.");
+            }
+        }
+    }
+
+    internal sealed class ActivityProgress(Action activity, IProgress<FileProgress>? progress = null) : IProgress<FileProgress>
+    {
+        public void Report(FileProgress value)
+        {
+            activity();
+            progress?.Report(value);
         }
     }
 

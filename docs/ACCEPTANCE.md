@@ -1,5 +1,17 @@
 # Nghiệm thu LanChat trên mạng thật
 
+## Tiêu chí bổ sung cho LanChat 2.2.0
+
+Thử trên hai máy Windows trong mạng LAN thử nghiệm, chỉ dùng tệp dữ liệu mẫu:
+
+1. Hai máy mới: tải tệp nhỏ, tệp từ 1 MiB, tệp trên 2 GiB và nhiều tệp liên tiếp. Kiểm tra SHA-256 nguồn và bản nhận, đồng thời gửi tin nhắn và theo dõi trạng thái trực tuyến.
+2. Ngắt kết nối giữa tệp lớn sau khi đã có phần tải được kiểm chứng. Kết nối lại và thử tiếp khi không đóng app, sau đó thử mở lại app. Không hiển thị tệp tải dở như đã hoàn thành.
+3. Kết nối với một máy cũ cùng giao thức v4: trao đổi tệp hai chiều. Nếu không có khả năng tải tiếp hoặc truyền qua trung gian, chấp nhận việc tải lại từ đầu.
+4. Thử đổi giao diện mạng trên cùng máy, nguồn tạm bận, hủy thủ công và thu hồi tin đang tự tải; không lặp thao tác gửi/chuyển tiếp đã hoàn tất.
+5. Cập nhật thư mục chia sẻ lâu, kiểm tra bản sao hoàn chỉnh và thao tác thu hồi. Không mở quyền mới hoặc đổi cơ chế điều khiển từ xa.
+
+Chưa dùng kết quả loopback để xác nhận chất lượng mạng thực tế tại nơi triển khai.
+
 ## Bổ sung tiêu chí cho cây mã 2.1.0 hiện tại
 
 Danh sách chưa đánh dấu là việc cần nghiệm thu, không phải kết quả đã chạy. Dùng hai PC Windows x64 thực, mạng LAN thử được phép, hai tài khoản/định danh thử, bản cùng build và dữ liệu giả. Ghi tên EXE, SHA-256, trạng thái chữ ký, phiên bản Windows/.NET Framework và cấu hình hai máy. Không dùng danh bạ công việc hoặc tệp thật.

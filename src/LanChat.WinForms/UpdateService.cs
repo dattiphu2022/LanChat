@@ -143,11 +143,15 @@ internal sealed class UpdateService : IDisposable
     }
     private static async Task DownloadFileAsync(IUpdateSource source, UpdateRelease release, string partial, IProgress<long> progress, CancellationToken ct)
     {
-        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct); idle.CancelAfter(TimeSpan.FromSeconds(30));
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idle.CancelAfter(source is LanUpdateSource
+            ? UpdatePackage.LanPreparationTimeout(release.Size) + TimeSpan.FromSeconds(35)
+            : TimeSpan.FromSeconds(30));
         try
         {
             using var input = await source.OpenAsync(release, idle.Token).ConfigureAwait(false);
             using var abort = idle.Token.Register(input.Dispose);
+            idle.CancelAfter(TimeSpan.FromSeconds(30));
             using var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = new byte[65536]; long received = 0; var reportAt = System.Diagnostics.Stopwatch.StartNew();

@@ -398,11 +398,43 @@ public sealed class NetworkHealth
 public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire, ChatStore store,
     ILogger<PeerConnectionManager> logger, NetworkHealth health, IServiceProvider services, FaultInjection faults, ClusterTls tls) : BackgroundService
 {
+    // Keep a bound on a stalled sender/relay; a large healthy transfer can legitimately run longer.
+    private static readonly TimeSpan FileInactivityLimit = TimeSpan.FromMinutes(30);
+    // Keep a bounded part of the listener available to short requests: discovery, heartbeat,
+    // replication and consensus must not queue behind a room full of slow file readers.
+    private const int ConnectionLimit = 32, BulkConnectionLimit = 24;
+
+    internal static async Task ObserveOneWayReceiverAsync(TcpClient client, CancellationTokenSource transfer,
+        CancellationToken stopping)
+    {
+        // These requests have no further client application messages after authentication. A
+        // losing hedge or user cancellation may close its socket while the sender is still
+        // hashing the file, long before the first write could discover the disconnect.
+        // No reads or TLS bytes are consumed. Existing idle deadlines still cover silent links.
+        try
+        {
+            while (!stopping.IsCancellationRequested && !transfer.IsCancellationRequested)
+            {
+                var socket = client.Client;
+                if (socket is null || (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0))
+                {
+                    if (!stopping.IsCancellationRequested) transfer.Cancel();
+                    return;
+                }
+                await Task.Delay(250, stopping).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        { if (!stopping.IsCancellationRequested) transfer.Cancel(); }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var localNodeId = (await store.GetIdentityAsync(stoppingToken)).NodeId;
         var listener = new TcpListener(IPAddress.Any, options.ServicePort) { ExclusiveAddressUse = true };
-        using var slots = new SemaphoreSlim(32);
+        using var slots = new SemaphoreSlim(ConnectionLimit);
+        using var bulkSlots = new SemaphoreSlim(BulkConnectionLimit);
         var clients = new List<Task>();
         try
         {
@@ -415,7 +447,7 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                 try { client = await listener.AcceptTcpClientAsync(); }
                 catch { slots.Release(); throw; }
                 clients.RemoveAll(x => x.IsCompleted);
-                clients.Add(HandleAsync(client, slots, localNodeId, stoppingToken));
+                clients.Add(HandleAsync(client, slots, bulkSlots, localNodeId, stoppingToken));
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
@@ -427,18 +459,34 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
         }
         finally { listener.Stop(); await Task.WhenAll(clients); }
     }
-    private async Task HandleAsync(TcpClient client, SemaphoreSlim slots, Guid localNodeId, CancellationToken ct)
+    private async Task HandleAsync(TcpClient client, SemaphoreSlim slots, SemaphoreSlim bulkSlots, Guid localNodeId, CancellationToken ct)
     {
         using (client)
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             using var abort = timeout.Token.Register(() => client.Close());
+            bool bulkEntered = false;
+            CancellationTokenSource? watchStop = null;
+            Task? watch = null;
             try
             {
                 using var stream = await tls.AcceptAsync(client.GetStream(), timeout.Token);
                 var request = await wire.ReadTcpRequestAsync(stream, localNodeId, timeout.Token);
                 faults.ThrowIfBlocked(request.SourceNodeId);
+                if (request.MessageType is "FileDownload" or "FileRelay" or "UpdateDownload" or SharedFolderService.ReadRequest or
+                    RemoteScreenService.RequestType or RemoteScreenService.PilotType or RemoteScreenService.DesktopType or RemoteScreenService.DesktopResumeType)
+                {
+                    // Never wait for a bulk slot while holding a scarce general slot. A busy
+                    // connection closes transiently instead of lying about file availability.
+                    if (!bulkSlots.Wait(0, timeout.Token)) throw new IOException("Bulk connection limit reached.");
+                    bulkEntered = true;
+                }
+                if (request.MessageType is "FileDownload" or "FileRelay" or "UpdateDownload")
+                {
+                    watchStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    watch = ObserveOneWayReceiverAsync(client, timeout, watchStop.Token);
+                }
                 var remoteAddress = ((IPEndPoint)client.Client.RemoteEndPoint!).Address.ToString();
                 object response;
                 switch (request.MessageType)
@@ -475,9 +523,9 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                     case "ControlProposal": response = await services.GetRequiredService<ConsensusService>().ProposeRemoteAsync(WireProtocol.Payload<ControlCommand>(request), request.SourceNodeId, timeout.Token); break;
                     case "PairGroupCreate": response = await services.GetRequiredService<ConsensusService>().SavePairGroupAsync(WireProtocol.Payload<ControlCommand>(request), request.SourceNodeId, timeout.Token); break;
                     case "FileRelay":
-                        timeout.CancelAfter(TimeSpan.FromMinutes(30));
+                        timeout.CancelAfter(PeerFileTransferService.FilePreparationLimit);
                         await services.GetRequiredService<PeerFileTransferService>().RelayFileAsync(WireProtocol.Payload<FileRelayRequest>(request),
-                            request.SourceNodeId, stream, localNodeId, request.RequestId, timeout.Token);
+                            request.SourceNodeId, stream, localNodeId, request.RequestId, timeout.Token, () => timeout.CancelAfter(FileInactivityLimit));
                         return;
                     case RemoteScreenService.RequestType:
                     case RemoteScreenService.PilotType:
@@ -488,20 +536,37 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                         await services.GetRequiredService<RemoteScreenService>().ServeAsync(client, stream, request, timeout.Token).ConfigureAwait(false);
                         return;
                     case SharedFolderService.ReadRequest:
-                        timeout.CancelAfter(TimeSpan.FromMinutes(30));
-                        await services.GetRequiredService<SharedFolderService>().ServeAsync(stream, request, localNodeId, client.Close, timeout.Token);
+                        timeout.CancelAfter(PeerFileTransferService.FilePreparationLimit);
+                        await services.GetRequiredService<SharedFolderService>().ServeAsync(stream, request, localNodeId, client.Close, timeout.Token,
+                            () => timeout.CancelAfter(FileInactivityLimit));
                         return;
                     case "FileDownload":
-                        timeout.CancelAfter(TimeSpan.FromMinutes(30));
-                        var transfer = store.FindFileKey(WireProtocol.Payload<FileRequest>(request).TransferId, timeout.Token);
+                        timeout.CancelAfter(PeerFileTransferService.FilePreparationLimit);
+                        var fileRequest = WireProtocol.Payload<ResumeFileRequest>(request);
+                        if (fileRequest.ResumeVersion is not (0 or FileResumeBody.Version) ||
+                            fileRequest.ResumeOffset < 0 || (fileRequest.ResumeVersion == 0 && fileRequest.ResumeOffset != 0))
+                            throw new InvalidDataException("Kiểu yêu cầu tải tệp không hợp lệ.");
+                        var transfer = store.FindFileKey(fileRequest.TransferId, timeout.Token);
                         try
                         {
                             var files = services.GetRequiredService<PeerFileTransferService>();
                             using var input = transfer.HasValue ? await files.OpenVerifiedLocalAsync(transfer.Value.Hash, timeout.Token) : null;
-                            var availability = new FileAvailability(input is not null, input?.Length ?? 0);
+                            bool resume = fileRequest.ResumeVersion == FileResumeBody.Version && input is not null;
+                            if (resume && !FileResumeBody.IsValidOffset(fileRequest.ResumeOffset, input!.Length))
+                                throw new InvalidDataException("Vị trí tải tiếp không khớp tệp.");
+                            object availability = resume ? new ResumeFileAvailability(true, input!.Length, FileResumeBody.Version, fileRequest.ResumeOffset)
+                                : new FileAvailability(input is not null, input?.Length ?? 0);
+                            timeout.CancelAfter(FileInactivityLimit);
                             await WireProtocol.WriteAsync(stream, wire.Encode(localNodeId, "FileDownloadResponse", availability, request.RequestId), timeout.Token);
                             if (input is not null && transfer is { } file)
-                                await FileTransferCrypto.WriteAsync(input, stream, input.Length, file.Hash, file.Key, timeout.Token);
+                            {
+                                if (resume)
+                                    await FileResumeBody.WriteAsync(input, stream, input.Length, fileRequest.ResumeOffset,
+                                        file.Hash, file.Key, request.RequestId, timeout.Token, () => timeout.CancelAfter(FileInactivityLimit)).ConfigureAwait(false);
+                                else
+                                    await FileTransferCrypto.WriteAsync(input, stream, input.Length, file.Hash, file.Key, timeout.Token,
+                                        () => timeout.CancelAfter(FileInactivityLimit)).ConfigureAwait(false);
+                            }
                         }
                         finally { if (transfer is { } file) Array.Clear(file.Key, 0, file.Key.Length); }
                         return;
@@ -528,6 +593,7 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                             var provider = services.GetRequiredService<IUpdatePackageProvider>();
                             var selected = provider.GetPackage(options.ClusterId);
                             if (selected is null || selected.Id != updateRequest.PackageId) throw new IOException("Bộ cài đã đổi hoặc ngừng chia sẻ. Hãy kiểm tra cập nhật lại.");
+                            timeout.CancelAfter(UpdatePackage.LanPreparationTimeout(selected.Size));
                             updateInput = provider.OpenPackage(options.ClusterId, updateRequest.PackageId);
                             if (updateInput.Length != selected.Size || !string.Equals(FrameworkIO.Hex(await FrameworkIO.HashAsync(updateInput, timeout.Token)), selected.Digest.Substring(7), StringComparison.OrdinalIgnoreCase))
                                 throw new IOException("Bộ cài trên máy nguồn bị hỏng. Hãy chọn lại bộ cài.");
@@ -539,6 +605,7 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
                         catch { updateInput?.Dispose(); throw; }
                         using (updateInput)
                         {
+                            timeout.CancelAfter(TimeSpan.FromSeconds(30));
                             await WireProtocol.WriteAsync(stream, wire.Encode(localNodeId, "UpdateDownloadResponse", downloadReply, request.RequestId), timeout.Token);
                             if (updateInput is not null)
                             {
@@ -561,7 +628,26 @@ public sealed class PeerConnectionManager(NodeOptions options, WireProtocol wire
             catch (Exception ex) when (ex is ObjectDisposedException or IOException or SocketException or JsonException or FormatException or OperationCanceledException or ArgumentException or NullReferenceException or System.Security.Authentication.AuthenticationException)
             { logger.LogDebug("Peer request rejected: {ErrorType}", ex.GetType().Name); }
             catch (Exception ex) { logger.LogError(ex, "Peer request failed"); }
-            finally { slots.Release(); }
+            finally
+            {
+                try
+                {
+                    if (watchStop is not null)
+                    {
+                        try
+                        {
+                            watchStop.Cancel();
+                            if (watch is not null) await watch.ConfigureAwait(false);
+                        }
+                        finally { watchStop.Dispose(); }
+                    }
+                }
+                finally
+                {
+                    if (bulkEntered) bulkSlots.Release();
+                    slots.Release();
+                }
+            }
         }
     }
 }

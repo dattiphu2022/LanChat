@@ -6,6 +6,7 @@ namespace LanChat.Infrastructure;
 
 public sealed partial class PeerFileTransferService
 {
+    internal Action<string>? FolderReadCheckpoint { get; set; }
     internal const int MaxFolderEntries = 10_000;
     internal const int MaxManifestBytes = 16 * 1024 * 1024;
     internal const long MaxFolderBytes = 20L * 1024 * 1024 * 1024;
@@ -65,7 +66,7 @@ public sealed partial class PeerFileTransferService
             RejectFolderPathLinks(Path.GetDirectoryName(source.FullPath)!, root);
             if (new FileInfo(source.FullPath).Length > MaxFolderBytes - total) throw new ArgumentException("Thư mục vượt quá 20 GB.");
             progress?.Report($"Đang chuẩn bị thư mục {name} · {i + 1:N0}/{sources.Count:N0} tệp");
-            var file = await ImportLocalAsync(source.FullPath, ct).ConfigureAwait(false);
+            var file = await ImportSnapshotAsync(source.FullPath, null, null, ct, MaxFolderBytes - total).ConfigureAwait(false);
             total += file.FileSize;
             if (total > MaxFolderBytes) throw new ArgumentException("Thư mục vượt quá 20 GB.");
             files[i] = new FolderFile(source.RelativePath, file.FileSize, file.Sha256, file.FileKey);
@@ -133,9 +134,17 @@ public sealed partial class PeerFileTransferService
                 var offset = completed;
                 var report = progress is null ? null : new FolderProgress(progress, offset, total);
                 var blob = await DownloadAsync(item, report, ct).ConfigureAwait(false);
+                FolderReadCheckpoint?.Invoke(blob);
                 using (var source = new FileStream(blob, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous))
                 using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
-                    await source.CopyToAsync(output, ct).ConfigureAwait(false);
+                {
+                    // Match the standalone-file preparation rule. The canonical
+                    // path may have changed since DownloadAsync returned.
+                    if (source.Length != file.FileSize ||
+                        !string.Equals(FrameworkIO.Hex(await FrameworkIO.CopyAndHashAsync(source, output, ct).ConfigureAwait(false)),
+                            file.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("Bản lưu tệp trong thư mục đã thay đổi trong lúc mở.");
+                }
                 completed += file.FileSize;
                 progress?.Report(new(completed, total));
             }
@@ -240,7 +249,7 @@ public sealed partial class PeerFileTransferService
         try
         {
             var intent = rollback + ".json";
-            if (File.Exists(intent)) return JsonSerializer.Deserialize<Guid>(File.ReadAllText(intent));
+            if (File.Exists(intent)) return ReadLocalJson<Guid>(intent);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { /* No trustworthy token: preserve both copies and do not choose the new one. */ }
@@ -330,7 +339,7 @@ public sealed partial class PeerFileTransferService
         var path = BlobPath(attachment.Sha256);
         var info = new FileInfo(path);
         if (!info.Exists || info.Length != attachment.FileSize) return null;
-        using var stream = await OpenMatchingAsync(path, attachment.Sha256, ct).ConfigureAwait(false);
+        using var stream = await OpenMatchingAsync(path, attachment.Sha256, ct, attachment.FileSize).ConfigureAwait(false);
         if (stream is null || stream.Length != attachment.FileSize) return null;
 
         var manifest = await JsonSerializer.DeserializeAsync<FolderManifest>(stream, cancellationToken: ct).ConfigureAwait(false);
@@ -345,7 +354,12 @@ public sealed partial class PeerFileTransferService
         ValidateFolderSegment(attachment.FileName);
         if (attachment.FileSize is < 1 or > MaxManifestBytes) throw new InvalidDataException("Danh sách nội dung thư mục không hợp lệ.");
         var path = await DownloadAsync(attachment, ct: ct).ConfigureAwait(false);
-        var manifest = JsonSerializer.Deserialize<FolderManifest>(await FrameworkIO.ReadBytesAsync(path, ct).ConfigureAwait(false))
+        FolderReadCheckpoint?.Invoke(path);
+        // Parse through the exact verified, size-bounded handle. Never read an
+        // arbitrary replacement path into an unbounded byte array.
+        using var stream = await OpenMatchingAsync(path, attachment.Sha256, ct, attachment.FileSize).ConfigureAwait(false)
+            ?? throw new IOException("Bản lưu danh sách thư mục đã thay đổi.");
+        var manifest = await JsonSerializer.DeserializeAsync<FolderManifest>(stream, cancellationToken: ct).ConfigureAwait(false)
             ?? throw new InvalidDataException("Thiếu nội dung thư mục.");
         ValidateManifest(manifest, attachment.FileName);
         return manifest;

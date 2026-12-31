@@ -6,6 +6,8 @@ public sealed partial class PeerFileTransferService
 {
     private readonly KeyedGates<string> _blobDownloads = new(StringComparer.OrdinalIgnoreCase);
     private static readonly KeyedGates<string> BlobPublications = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly KeyedGates<string> BlobRecoveries = new(StringComparer.OrdinalIgnoreCase);
+    internal Func<CancellationToken, Task>? BlobRecoveryCheckpoint { get; set; }
 
     private async Task PublishSnapshotAsync(string temp, string target, string hash, CancellationToken ct)
     {
@@ -25,13 +27,12 @@ public sealed partial class PeerFileTransferService
                 // lose its name during File.Replace even when both copies are identical.
                 using var existing = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
                     FileOptions.Asynchronous | FileOptions.SequentialScan);
-                var actual = FrameworkIO.Hex(await FrameworkIO.HashAsync(existing, ct).ConfigureAwait(false));
-                if (string.Equals(actual, hash, StringComparison.OrdinalIgnoreCase)) return;
+                if (await ExistingBlobMatchesAsync(existing, hash, ct).ConfigureAwait(false)) return;
             }
             catch (FileNotFoundException) when (attempt == 0) { continue; }
 
             ct.ThrowIfCancellationRequested();
-            // Only a successfully read, incorrect blob reaches repair. An unreadable
+            // Only an opened, impossible-sized or verified-incorrect blob reaches repair. An unreadable
             // blob is not evidence of corruption and must not be overwritten.
             try { File.Replace(temp, target, null); return; }
             catch (FileNotFoundException) when (attempt == 0 && File.Exists(temp)) { }
@@ -43,6 +44,17 @@ public sealed partial class PeerFileTransferService
             }
         }
         throw new IOException("Bản lưu tệp đã thay đổi trong lúc xác minh.");
+    }
+
+    // An oversized canonical file cannot be a supported immutable attachment.
+    // Check the locked handle first rather than reading arbitrary gigabytes before
+    // repairing, but never infer corruption solely from failure to open a file.
+    internal static async Task<bool> ExistingBlobMatchesAsync(Stream stream, string hash, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (stream.Length > MaxFileSize) return false;
+        return string.Equals(FrameworkIO.Hex(await FrameworkIO.HashAsync(stream, ct).ConfigureAwait(false)), hash,
+            StringComparison.OrdinalIgnoreCase);
     }
 
     // Only in-flight keys are retained. A cancelled waiter cannot release a gate

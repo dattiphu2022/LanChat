@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng LanChat
 
-**LanChat 2.1.0 · Hướng dẫn theo mã nguồn hiện tại.** Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến. Một bộ cài cùng phiên bản có thể được tạo từ mã cũ hơn; nếu chưa thấy nút mô tả dưới đây, hãy hỏi người cung cấp bộ cài.
+**LanChat 2.2.0 · Hướng dẫn theo mã nguồn hiện tại.** Trong ứng dụng, mở **Hướng dẫn bắt đầu → Hướng dẫn sử dụng** để đọc ngoại tuyến. Một bộ cài cùng phiên bản có thể được tạo từ mã cũ hơn; nếu chưa thấy nút mô tả dưới đây, hãy hỏi người cung cấp bộ cài.
 
 [Thiết lập](#cài-đặt-và-kết-nối-lần-đầu) · [Nhắn tin](#nhắn-tin-riêng-và-theo-nhóm) · [Gửi ảnh và tệp](#gửi-ảnh-tệp-và-thư-mục) · [Thư mục luôn chia sẻ](#các-thư-mục-luôn-được-chia-sẻ) · [Hỗ trợ từ xa](#xem-màn-hình-và-điều-khiển-từ-xa) · [Cập nhật](#cập-nhật-và-thoát-ứng-dụng)
 
@@ -73,6 +73,10 @@ Nhấp phải hội thoại để ghim, tắt thông báo hoặc **Xóa hội th
 - Khi gửi hoặc nhận tin, LanChat tự tải ảnh, tệp và toàn bộ nội dung thư mục về nền, kể cả khi bạn đang xem hội thoại khác. Bấm tên tệp hoặc thư mục để mở bản đã chuẩn bị trên máy. Nếu máy giữ tệp đang ngoại tuyến, ứng dụng tự thử lại và tiếp tục kiểm tra tệp còn thiếu khi mở lại LanChat.
 - Khi **Mở**, **Mở thư mục** hoặc **Lưu về máy** cần thời gian, hộp tiến độ hiển thị các bước chờ, tải, kiểm tra và chuẩn bị. Bạn có thể bấm **Hủy**. Lượt chuẩn bị chung vẫn tiếp tục nếu còn người khác chờ. LanChat thử nguồn khác khi máy nguồn hết thời gian phản hồi.
 - Bấm ảnh trong tin nhắn để xem lớn. Dùng phím mũi tên để chuyển ảnh, cuộn chuột để phóng to và nhấn **Esc** để đóng.
+
+**Thấy người gửi trực tuyến nhưng tệp chưa về?** Chấm trực tuyến báo máy còn liên lạc, không bảo đảm máy đó còn giữ bản tệp nguyên vẹn. Với tệp lớn, máy nguồn cần đọc kiểm tra trước khi số byte bắt đầu tăng. Hãy xem mục **Tệp** để biết đang kết nối, đang tải hay đang kiểm tra.
+
+Nếu mạng chập chờn, LanChat tự thử đường kết nối khác đã biết. Khi đường truyền thực sự đứt, phần tệp chưa hoàn chỉnh không được dùng: lần thử kế tiếp tải lại **riêng tệp đó từ đầu**, không tải lại những tệp đã hoàn tất. Nếu vẫn không được, hãy mở LanChat trên máy còn giữ bản gốc hoặc máy đã tải thành công. Cập nhật cả hai đầu để cùng hưởng cải tiến, đặc biệt khi truyền tệp lớn trong thời gian dài.
 
 Khi danh sách nội dung thư mục đã có trên máy và được xác minh, trung tâm truyền hiển thị tổng dung lượng và số tệp. Dấu **—** nghĩa là chưa xác định. Đóng trung tâm truyền vẫn cho phép tải nền tiếp tục.
 
@@ -169,3 +173,14 @@ Bấm **Giới thiệu** hoặc **Hướng dẫn bắt đầu** ngay trên thanh
 - Bật **Tiết kiệm tài nguyên hệ thống** để LanChat dùng một bộ xử lý logic khi Windows cho phép. Ứng dụng làm mới ít thường xuyên hơn, dùng ảnh tĩnh cho gợi ý GIF và chỉ tải ảnh trong lịch sử khi bạn mở. Trong từng mạng, quét mạng, đồng bộ và tải tệp tự động giảm số tác vụ chạy song song nên có thể mất nhiều thời gian hơn. Thay đổi có hiệu lực khi bấm **Lưu**. Tắt tùy chọn để khôi phục giới hạn CPU ban đầu.
 - Cửa sổ QR có **Sao chép văn bản**, giữ nguyên cả xuống dòng và Unicode; **Xuất PNG** vẫn tuân thủ giới hạn 500 byte UTF-8.
 - Hướng dẫn bắt đầu dùng lại các màn hình hồ sơ và mạng hiện có. Có thể chọn **Để sau** và mở lại từ thanh công cụ hoặc menu khay hệ thống.
+
+
+### Tải tiếp khi mạng chập chờn
+
+Với tệp từ 1 MiB, nếu máy nhận và máy cấp bản sao đều hỗ trợ, LanChat giữ từng mảnh đã kiểm tra trong vùng tạm riêng. Ví dụ, nếu mạng đứt giữa mảnh thứ 11, mười mảnh đầu đã nhận đúng có thể được dùng tiếp. Khi mạng trở lại, bạn có thể bấm tải lại hoặc để hàng đợi tiếp tục. Nút hủy dừng thao tác hiện tại; phần hợp lệ vẫn có thể được dùng ở lần tải sau. Không xuất hiện tệp đích trước khi đủ số byte và khớp SHA-256 của tệp trong tin nhắn.
+
+- Máy cũ, tệp nhỏ, hoặc khi phải tải qua máy trung gian vẫn dùng giao thức tải nguyên tệp cũ. Không cần nâng cấp cả mạng cùng lúc.
+- LanChat giữ tối đa 32 lượt tải dở với tổng dung lượng dự trù 24 GiB; gặp giới hạn vẫn có thể tải nguyên tệp nếu ổ đĩa đủ chỗ. Phần tải dở không hoạt động quá 7 ngày được dọn khi phát sinh lượt tải tiếp sau đó. Khi ứng dụng tắt đột ngột, một vài MiB cuối chưa ghi mốc có thể phải tải lại.
+- Tệp lớn có thể cần thời gian chuẩn bị tại máy gửi trước khi nhận byte đầu tiên. LanChat chờ theo kích thước thay vì bỏ cuộc sau cùng một khoảng thời gian cho mọi tệp. Ở mức tệp tối đa 20 GiB, thời hạn chờ phản hồi trực tiếp sau yêu cầu là 43 phút 10 giây; thời hạn chuẩn bị phía nguồn tối đa 45 phút. Khi tải qua trung gian, dữ liệu đọc được chuyển tiếp ngay mà không chờ đầy bộ đệm.
+- Khi tải thư mục, LanChat dành tối đa 2 phút để thử đối chiếu và dùng lại các tệp cục bộ; sau đó tải các tệp còn thiếu từ nguồn có quyền chia sẻ. Với cập nhật qua LAN, thời gian chuẩn bị nguồn tăng theo kích thước bộ cài (tối đa 158 giây với 1 GiB), thời gian chờ không có byte mới trong lúc nhận vẫn là 30 giây.
+- Đây là truyền nội bộ giữa các máy LanChat đã biết, không dùng tracker hoặc chia sẻ lên mạng torrent công cộng.

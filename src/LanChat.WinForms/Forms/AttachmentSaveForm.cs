@@ -29,7 +29,7 @@ internal sealed class AttachmentSaveForm : DpiForm
         Disposed += (_, _) => { if (stopped) return; stopped = true; cancellation.Cancel(); cancellation.Dispose(); };
         Shown += async (_, _) =>
         {
-            var progress = new Progress<AttachmentSaveProgress>(p =>
+            using var progress = new AttachmentSaveDisplayProgress(p =>
             {
                 if (IsDisposed || !_running || cancellation.IsCancellationRequested) return;
                 _state.Text = $"{p.Index}/{p.Count}: {p.FileName}";
